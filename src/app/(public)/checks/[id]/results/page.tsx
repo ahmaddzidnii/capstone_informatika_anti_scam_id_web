@@ -14,6 +14,7 @@ import {
 import { AnalyzedTextViewer } from "@/components/analyzed-text-viewer";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
+import type { ReportStatus } from "@/generated/prisma/enums";
 import { callbackSDK } from "@/lib/callback-sdk";
 import { useTRPC } from "@/trpc/client";
 import {
@@ -30,6 +31,36 @@ import {
   DocumentAttachmentCard,
   VerdictSummaryCard,
 } from "./_components/verdict-summary-card";
+
+const REPORT_STATUS_CONFIG: Record<
+  ReportStatus,
+  { label: string; className: string }
+> = {
+  PENDING: {
+    label: "Menunggu Tinjauan",
+    className:
+      "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+  },
+  IN_REVIEW: {
+    label: "Sedang Ditinjau",
+    className:
+      "border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-400",
+  },
+  VERIFIED_SCAM: {
+    label: "Terverifikasi Penipuan",
+    className: "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400",
+  },
+  INSUFFICIENT_EVIDENCE: {
+    label: "Bukti Kurang",
+    className:
+      "border-slate-500/30 bg-slate-500/10 text-slate-700 dark:text-slate-400",
+  },
+  REJECTED: {
+    label: "Laporan Ditolak",
+    className:
+      "border-zinc-500/30 bg-zinc-500/10 text-zinc-700 dark:text-zinc-400",
+  },
+};
 
 export default function CheckResultPage() {
   const params = useParams<{ id: string }>();
@@ -124,6 +155,10 @@ export default function CheckResultPage() {
 
     await reportMutation.mutateAsync(formData);
   };
+
+  const statusInfo = data.report
+    ? REPORT_STATUS_CONFIG[data.report.status]
+    : null;
 
   return (
     <div className="container mx-auto max-w-5xl space-y-8 px-4 py-10 sm:px-6 sm:py-14">
@@ -229,6 +264,7 @@ export default function CheckResultPage() {
       </section>
 
       {/* Footer Actions */}
+
       <footer className="flex flex-col-reverse gap-3 border-t pt-6 sm:flex-row sm:items-center sm:justify-between">
         <Button
           onClick={() =>
@@ -240,10 +276,12 @@ export default function CheckResultPage() {
           Periksa {isDocument ? "Dokumen" : "Pesan"} Lain
         </Button>
 
-        {data.report ? (
-          <div className="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3.5 font-medium text-amber-700 text-xs dark:text-amber-400">
+        {statusInfo ? (
+          <div
+            className={`inline-flex h-9 items-center justify-center gap-2 rounded-md border px-3.5 font-medium text-xs ${statusInfo.className}`}
+          >
             <LuClock className="h-3.5 w-3.5 shrink-0" />
-            <span>Sudah Dilaporkan · {data.report.status}</span>
+            <span>Sudah Dilaporkan · {statusInfo.label}</span>
           </div>
         ) : (
           <Button

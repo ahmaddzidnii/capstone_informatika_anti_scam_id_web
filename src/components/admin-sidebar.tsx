@@ -31,7 +31,7 @@ import { authClient } from "@/lib/auth-client";
 
 const NAV_ITEMS = [
   {
-    title: "Dasbor",
+    title: "Dashboard",
     href: "/dashboard",
     icon: LuHouse,
   },

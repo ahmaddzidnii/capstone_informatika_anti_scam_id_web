@@ -169,7 +169,7 @@ export default function AdminDashboardPage() {
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="font-bold text-2xl tracking-tight sm:text-3xl">
-          Dasbor
+          Dashboard
         </h1>
 
         <div className="flex items-center gap-2">
