@@ -40,6 +40,10 @@ COPY . .
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV SKIP_ENV_VALIDATION=1
+ENV LOG_LEVEL="info"
+ENV DATABASE_URL="postgresql://user:pass@localhost:5432/db"
+ENV BETTER_AUTH_SECRET="dummy-build-secret-minimal-32-karakter-panjangnya"
+ENV BETTER_AUTH_URL="http://localhost:3000"
 
 # Generate ulang Prisma Client setelah source code lengkap di-copy
 RUN DATABASE_URL="postgresql://user:pass@localhost:5432/db" npx prisma generate
