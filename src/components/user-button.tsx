@@ -25,6 +25,7 @@ import {
 import { toast } from "@/components/ui/toast";
 import { authClient } from "@/lib/auth-client";
 import { useAuth } from "./auth-context";
+import { Skeleton } from "./ui/skeleton";
 
 function getInitials(name?: string | null) {
   if (!name) return "U";
@@ -64,7 +65,7 @@ export function UserButton() {
 
   // Skeleton saat sesi dicek di client (ukurannya disamakan dengan tombol Masuk agar tidak layout shift)
   if (isLoading) {
-    return <div className="h-8 w-22 animate-pulse rounded-md bg-muted" />;
+    return <Skeleton className="size-8 rounded-full" />;
   }
 
   // Belum login -> tampilkan tombol Masuk
@@ -84,24 +85,22 @@ export function UserButton() {
     );
   }
 
-  // Sudah login -> tampilkan Avatar & DropdownMenu
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
           <Button
             variant="ghost"
-            className="relative h-9 gap-2.5 rounded-full px-1.5 pr-2.5 hover:bg-muted/70"
+            size="icon"
+            aria-label={user.name ?? "Menu akun"}
+            className="relative size-8 rounded-full p-0 hover:bg-muted/70"
           >
-            <Avatar className="h-7 w-7 border border-border">
+            <Avatar className="size-8 border border-border">
               <AvatarImage src={user.image ?? undefined} alt={user.name} />
               <AvatarFallback className="font-semibold text-xs">
                 {getInitials(user.name)}
               </AvatarFallback>
             </Avatar>
-            <span className="hidden max-w-28 truncate font-medium text-sm sm:inline-block">
-              {user.name}
-            </span>
           </Button>
         }
       />

@@ -28,6 +28,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
+      style={{ scrollBehavior: "smooth", scrollbarGutter: "stable" }}
       className={cn(
         "antialiased",
         plusJakarta.variable,

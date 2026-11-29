@@ -4,12 +4,13 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import {
-  LuActivity,
   LuExternalLink,
-  LuLayoutDashboard,
+  LuFlag,
+  LuHistory,
+  LuHouse,
   LuLoaderCircle,
   LuLogOut,
-  LuShieldAlert,
+  LuServer,
   LuUsers,
 } from "react-icons/lu";
 import { Logo } from "@/components/logo";
@@ -33,17 +34,22 @@ const NAV_ITEMS = [
   {
     title: "Dasbor",
     href: "/dashboard",
-    icon: LuLayoutDashboard,
+    icon: LuHouse,
+  },
+  {
+    title: "Riwayat Pemeriksaan",
+    href: "/riwayat-pemeriksaan",
+    icon: LuHistory,
   },
   {
     title: "Moderasi Laporan",
     href: "/moderasi-laporan",
-    icon: LuShieldAlert,
+    icon: LuFlag,
   },
   {
     title: "Monitoring Sistem",
     href: "/monitoring-sistem",
-    icon: LuActivity,
+    icon: LuServer,
   },
   {
     title: "Manajemen Pengguna",

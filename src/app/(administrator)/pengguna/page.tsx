@@ -11,7 +11,6 @@ import {
   LuRotateCcw,
   LuSearch,
   LuShieldCheck,
-  LuUserCheck,
   LuUsers,
 } from "react-icons/lu";
 import { useAuth } from "@/components/auth-context";
@@ -53,15 +52,15 @@ import { useTRPC } from "@/trpc/client";
 const PAGE_SIZE = 10;
 
 const ROLE_FILTER_ITEMS = [
-  { value: "all", label: "Semua Role" },
-  { value: "admin", label: "Administrator" },
-  { value: "user", label: "Pengguna Biasa" },
+  { value: "all", label: "Semua Peran" },
+  { value: "admin", label: "Admin" },
+  { value: "user", label: "Pengguna" },
 ];
 
 const STATUS_FILTER_ITEMS = [
   { value: "all", label: "Semua Status" },
   { value: "active", label: "Aktif" },
-  { value: "banned", label: "Dibatasi (Banned)" },
+  { value: "banned", label: "Dibatasi" },
 ];
 
 function getInitials(name?: string | null) {
@@ -204,10 +203,6 @@ export default function ManajemenPenggunaPage() {
         <h1 className="font-bold text-2xl tracking-tight sm:text-3xl">
           Manajemen Pengguna &amp; Hak Akses
         </h1>
-        <p className="text-muted-foreground text-sm">
-          Kelola peran administrator (RBAC) dan pembatasan akses akun pengguna
-          yang melakukan penyalahgunaan sistem.
-        </p>
       </div>
 
       {isError && (
@@ -264,7 +259,7 @@ export default function ManajemenPenggunaPage() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="font-medium text-muted-foreground text-sm">
-              Akun Dibatasi (Banned)
+              Akun Dibatasi
             </CardTitle>
             <LuBan className="h-4 w-4 text-destructive" />
           </CardHeader>
@@ -353,132 +348,222 @@ export default function ManajemenPenggunaPage() {
       </div>
 
       {/* Tabel Pengguna */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="font-semibold text-base">
-            Daftar Akun ({data?.total ?? 0})
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="overflow-x-auto rounded-lg border">
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-muted/40">
-                  <TableHead>Pengguna</TableHead>
-                  <TableHead>Role</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Aktivitas</TableHead>
-                  <TableHead className="whitespace-nowrap">Bergabung</TableHead>
-                  <TableHead className="text-right">Aksi</TableHead>
-                </TableRow>
-              </TableHeader>
+      {/* Tabel Pengguna */}
+      <section className="overflow-hidden rounded-xl border bg-card">
+        {/* Toolbar menyatu dengan tabel */}
+        <div className="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2">
+            <h2 className="font-semibold text-base">Daftar Pengguna</h2>
+            <Badge variant="secondary" className="tabular-nums">
+              {data?.total ?? 0}
+            </Badge>
+          </div>
 
-              <TableBody>
-                {isLoading ? (
-                  Array.from({ length: 5 }).map((_, idx) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: static skeleton
-                    <TableRow key={idx}>
-                      <TableCell colSpan={6}>
-                        <Skeleton className="h-10 w-full" />
-                      </TableCell>
-                    </TableRow>
-                  ))
-                ) : !data || data.items.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={6}
-                      className="h-24 text-center text-muted-foreground text-sm"
-                    >
-                      Tidak ada pengguna yang sesuai dengan filter.
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-56">
+              <LuSearch className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Cari nama atau email..."
+                className="h-8 pl-8 text-xs"
+              />
+            </div>
+
+            <Select
+              items={ROLE_FILTER_ITEMS}
+              value={roleFilter}
+              onValueChange={(val) => {
+                if (val === "all" || val === "admin" || val === "user") {
+                  setRoleFilter(val);
+                  setCurrentPage(1);
+                }
+              }}
+            >
+              <SelectTrigger className="h-8 w-full text-xs sm:w-[145px]">
+                <SelectValue placeholder="Peran" />
+              </SelectTrigger>
+              <SelectContent>
+                {ROLE_FILTER_ITEMS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              items={STATUS_FILTER_ITEMS}
+              value={statusFilter}
+              onValueChange={(val) => {
+                if (val === "all" || val === "active" || val === "banned") {
+                  setStatusFilter(val);
+                  setCurrentPage(1);
+                }
+              }}
+            >
+              <SelectTrigger className="h-8 w-full text-xs sm:w-[145px]">
+                <SelectValue placeholder="Status" />
+              </SelectTrigger>
+              <SelectContent>
+                {STATUS_FILTER_ITEMS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            {isFiltered && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setSearchInput("");
+                  setDebouncedSearch("");
+                  setRoleFilter("all");
+                  setStatusFilter("all");
+                  setCurrentPage(1);
+                }}
+                className="h-8 gap-1 px-2 text-muted-foreground text-xs"
+              >
+                <LuRotateCcw className="h-3.5 w-3.5" />
+                Reset
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {/* Tabel edge-to-edge */}
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-muted/30 hover:bg-muted/30">
+                <TableHead className="pl-4">Pengguna</TableHead>
+                <TableHead>Peran</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Aktivitas</TableHead>
+                <TableHead className="whitespace-nowrap">Bergabung</TableHead>
+                <TableHead className="pr-4 text-right">Aksi</TableHead>
+              </TableRow>
+            </TableHeader>
+
+            <TableBody>
+              {isLoading ? (
+                Array.from({ length: 5 }).map((_, idx) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: static skeleton
+                  <TableRow key={idx}>
+                    <TableCell colSpan={6} className="px-4">
+                      <Skeleton className="h-9 w-full" />
                     </TableCell>
                   </TableRow>
-                ) : (
-                  data.items.map((u) => {
-                    const isSelf = u.id === currentAdminId;
-                    const isAdmin = u.role === "admin";
-                    const isBanned = Boolean(u.banned);
+                ))
+              ) : !data || data.items.length === 0 ? (
+                <TableRow>
+                  <TableCell
+                    colSpan={6}
+                    className="h-28 text-center text-muted-foreground text-sm"
+                  >
+                    Tidak ada data yang cocok.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                data.items.map((u) => {
+                  const isSelf = u.id === currentAdminId;
+                  const isAdmin = u.role === "admin";
+                  const isBanned = Boolean(u.banned);
 
-                    return (
-                      <TableRow key={u.id}>
-                        <TableCell>
-                          <div className="flex items-center gap-3">
-                            <Avatar className="h-8 w-8 border">
-                              <AvatarImage
-                                src={u.image ?? undefined}
-                                alt={u.name}
-                              />
-                              <AvatarFallback className="font-semibold text-xs">
-                                {getInitials(u.name)}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5 font-medium text-sm">
-                                <span className="truncate">{u.name}</span>
-                                {isSelf && (
-                                  <Badge
-                                    variant="secondary"
-                                    className="text-[10px]"
-                                  >
-                                    Anda
-                                  </Badge>
-                                )}
-                              </div>
-                              <p className="truncate text-muted-foreground text-xs">
-                                {u.email}
-                              </p>
-                            </div>
-                          </div>
-                        </TableCell>
-
-                        <TableCell className="whitespace-nowrap">
-                          {isAdmin ? (
-                            <Badge className="gap-1">
-                              <LuShieldCheck className="h-3 w-3" />
-                              Admin
-                            </Badge>
-                          ) : (
-                            <Badge variant="outline">User</Badge>
-                          )}
-                        </TableCell>
-
-                        <TableCell className="whitespace-nowrap">
-                          {isBanned ? (
-                            <div className="space-y-0.5">
-                              <Badge variant="destructive">Dibatasi</Badge>
-                              {u.banReason && (
-                                <p className="max-w-[180px] truncate text-[11px] text-muted-foreground">
-                                  {u.banReason}
-                                </p>
+                  return (
+                    <TableRow key={u.id}>
+                      <TableCell className="pl-4">
+                        <div className="flex items-center gap-3">
+                          <Avatar className="h-8 w-8">
+                            <AvatarImage
+                              src={u.image ?? undefined}
+                              alt={u.name}
+                            />
+                            <AvatarFallback className="font-medium text-xs">
+                              {getInitials(u.name)}
+                            </AvatarFallback>
+                          </Avatar>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 font-medium text-xs">
+                              <span className="truncate">{u.name}</span>
+                              {isSelf && (
+                                <span className="rounded bg-muted px-1.5 py-0.5 font-normal text-[10px] text-muted-foreground">
+                                  Anda
+                                </span>
                               )}
                             </div>
-                          ) : (
-                            <Badge
-                              variant="outline"
-                              className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                            <p className="truncate text-muted-foreground text-xs">
+                              {u.email}
+                            </p>
+                          </div>
+                        </div>
+                      </TableCell>
+
+                      <TableCell className="whitespace-nowrap text-xs">
+                        {isAdmin ? (
+                          <span className="font-medium text-foreground">
+                            Admin
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">
+                            Pengguna
+                          </span>
+                        )}
+                      </TableCell>
+
+                      <TableCell className="whitespace-nowrap">
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-2 text-xs">
+                            <span
+                              className={`size-2 shrink-0 rounded-full ${
+                                isBanned ? "bg-red-500" : "bg-emerald-500"
+                              }`}
+                            />
+                            <span
+                              className={
+                                isBanned
+                                  ? "font-medium text-destructive"
+                                  : "text-foreground"
+                              }
                             >
-                              Aktif
-                            </Badge>
+                              {isBanned ? "Dibatasi" : "Aktif"}
+                            </span>
+                          </div>
+                          {isBanned && u.banReason && (
+                            <p className="max-w-[180px] truncate pl-4 text-[11px] text-muted-foreground">
+                              {u.banReason}
+                            </p>
                           )}
-                        </TableCell>
+                        </div>
+                      </TableCell>
 
-                        <TableCell className="whitespace-nowrap text-muted-foreground text-xs tabular-nums">
-                          {u._count.checks} cek · {u._count.reports} lapor
-                          {u._count.reportReviews > 0
-                            ? ` · ${u._count.reportReviews} tinjau`
-                            : ""}
-                        </TableCell>
+                      <TableCell className="whitespace-nowrap text-muted-foreground text-xs tabular-nums">
+                        {u._count.checks} cek · {u._count.reports} laporan
+                        {u._count.reportReviews > 0
+                          ? ` · ${u._count.reportReviews} tinjauan`
+                          : ""}
+                      </TableCell>
 
-                        <TableCell className="whitespace-nowrap text-muted-foreground text-xs">
-                          {formatDateTimeId(u.createdAt)}
-                        </TableCell>
+                      <TableCell className="whitespace-nowrap text-muted-foreground text-xs tabular-nums">
+                        {formatDateTimeId(u.createdAt)}
+                      </TableCell>
 
-                        <TableCell className="whitespace-nowrap text-right">
-                          <div className="inline-flex items-center gap-2">
+                      <TableCell className="whitespace-nowrap pr-4 text-right">
+                        {isSelf ? (
+                          <span className="text-muted-foreground text-xs">
+                            —
+                          </span>
+                        ) : (
+                          <div className="inline-flex items-center gap-1">
                             <Button
                               type="button"
-                              variant="outline"
+                              variant="ghost"
                               size="sm"
-                              disabled={isSelf}
+                              className="h-7 px-2 text-xs"
                               onClick={() =>
                                 setRoleTarget({
                                   id: u.id,
@@ -487,14 +572,18 @@ export default function ManajemenPenggunaPage() {
                                 })
                               }
                             >
-                              {isAdmin ? "Jadikan User" : "Jadikan Admin"}
+                              {isAdmin ? "Turunkan" : "Jadikan Admin"}
                             </Button>
 
                             <Button
                               type="button"
-                              variant={isBanned ? "outline" : "destructive"}
+                              variant="ghost"
                               size="sm"
-                              disabled={isSelf}
+                              className={
+                                isBanned
+                                  ? "h-7 px-2 text-xs"
+                                  : "h-7 px-2 text-destructive text-xs hover:bg-destructive/10 hover:text-destructive"
+                              }
                               onClick={() => {
                                 setBanReason("");
                                 setBanTarget({
@@ -504,61 +593,52 @@ export default function ManajemenPenggunaPage() {
                                 });
                               }}
                             >
-                              {isBanned ? (
-                                <>
-                                  <LuUserCheck className="mr-1.5 h-3.5 w-3.5" />
-                                  Aktifkan
-                                </>
-                              ) : (
-                                <>
-                                  <LuBan className="mr-1.5 h-3.5 w-3.5" />
-                                  Batasi
-                                </>
-                              )}
+                              {isBanned ? "Aktifkan" : "Batasi"}
                             </Button>
                           </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })
-                )}
-              </TableBody>
-            </Table>
-          </div>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
+            </TableBody>
+          </Table>
+        </div>
 
-          {data && data.totalPages > 1 && (
-            <div className="flex flex-col items-center justify-between gap-3 pt-2 sm:flex-row">
-              <p className="text-muted-foreground text-xs">
-                Halaman {data.page} dari {data.totalPages} ({data.total} akun)
-              </p>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="h-8 w-8"
-                  disabled={data.page <= 1}
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  aria-label="Halaman sebelumnya"
-                >
-                  <LuChevronLeft className="h-4 w-4" />
-                </Button>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="h-8 w-8"
-                  disabled={data.page >= data.totalPages}
-                  onClick={() =>
-                    setCurrentPage((p) => Math.min(data.totalPages, p + 1))
-                  }
-                  aria-label="Halaman berikutnya"
-                >
-                  <LuChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
+        {/* Footer Pagination menyatu */}
+        {data && data.totalPages > 1 && (
+          <div className="flex items-center justify-between border-t px-4 py-3">
+            <p className="text-muted-foreground text-xs">
+              Halaman {data.page} dari {data.totalPages}
+            </p>
+            <div className="flex items-center gap-1.5">
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-7 w-7"
+                disabled={data.page <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                aria-label="Halaman sebelumnya"
+              >
+                <LuChevronLeft className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-7 w-7"
+                disabled={data.page >= data.totalPages}
+                onClick={() =>
+                  setCurrentPage((p) => Math.min(data.totalPages, p + 1))
+                }
+                aria-label="Halaman berikutnya"
+              >
+                <LuChevronRight className="h-3.5 w-3.5" />
+              </Button>
             </div>
-          )}
-        </CardContent>
-      </Card>
+          </div>
+        )}
+      </section>
 
       {/* Dialog Konfirmasi Ubah Role */}
       <Dialog

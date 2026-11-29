@@ -1,11 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { LuSearch } from "react-icons/lu";
 import { AdminSidebar } from "@/components/admin-sidebar";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Input } from "@/components/ui/input";
+
 import {
   SidebarInset,
   SidebarProvider,
@@ -29,19 +26,6 @@ interface AdminShellProps {
 }
 
 export function AdminShell({ adminUser, children }: AdminShellProps) {
-  const router = useRouter();
-  const [quickSearch, setQuickSearch] = useState("");
-
-  function handleQuickSearch(e: React.FormEvent) {
-    e.preventDefault();
-    const q = quickSearch.trim();
-    if (!q) {
-      router.push("/moderasi-laporan");
-      return;
-    }
-    router.push(`/moderasi-laporan?q=${encodeURIComponent(q)}`);
-  }
-
   return (
     <SidebarProvider>
       <AdminSidebar />
@@ -51,20 +35,6 @@ export function AdminShell({ adminUser, children }: AdminShellProps) {
         <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-4 border-border border-b bg-background/90 px-4 backdrop-blur-xs sm:px-6">
           <div className="flex flex-1 items-center gap-3">
             <SidebarTrigger className="-ml-1" />
-
-            <form
-              onSubmit={handleQuickSearch}
-              className="relative w-full max-w-md"
-            >
-              <LuSearch className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                type="search"
-                value={quickSearch}
-                onChange={(e) => setQuickSearch(e.target.value)}
-                placeholder="Cari isi pesan laporan dan tekan Enter..."
-                className="h-9 w-full bg-muted/40 pl-9 text-sm"
-              />
-            </form>
           </div>
 
           {/* Profil Administrator */}

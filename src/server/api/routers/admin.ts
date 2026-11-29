@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { env } from "@/env";
-import { getEvidenceSignedUrl } from "@/lib/s3";
+import { checkS3Health, getEvidenceSignedUrl } from "@/lib/s3";
 import { adminProcedure, createTRPCRouter } from "@/trpc/init";
 import { ScamModusEnum } from "./report";
 
@@ -386,91 +386,126 @@ export const adminRouter = createTRPCRouter({
       };
     }),
 
-  // Uji konektivitas langsung antar layanan (Database, AI API, Telegram, S3)
-  checkServiceHealth: adminProcedure.mutation(async ({ ctx }) => {
-    const dbStart = performance.now();
-    let dbStatus: "ok" | "error" = "ok";
-    let dbDetail = "Koneksi PostgreSQL aktif";
-
-    try {
-      await ctx.prisma.check.count();
-    } catch (error) {
-      dbStatus = "error";
-      dbDetail =
-        error instanceof Error ? error.message : "Gagal terhubung ke database";
-    }
-    const dbLatencyMs = Math.round(performance.now() - dbStart);
-
-    let aiStatus: "ok" | "mock" | "degraded" = env.USE_MOCK_AI
-      ? "mock"
-      : "degraded";
-    let aiLatencyMs = 0;
-    let aiDetail = env.USE_MOCK_AI
-      ? "Mode Mock AI aktif (USE_MOCK_AI=true)"
-      : "AI_API_URL belum dikonfigurasi";
-
-    if (!env.USE_MOCK_AI && env.AI_API_URL) {
-      const aiStart = performance.now();
+  checkServiceHealth: adminProcedure.query(async ({ ctx }) => {
+    // 1. PostgreSQL
+    const checkDb = async () => {
+      const start = performance.now();
       try {
-        const res = await fetch(`${env.AI_API_URL}/openapi.json`, {
+        await ctx.prisma.$queryRaw`SELECT 1`;
+        return {
+          status: "ok" as const,
+          latencyMs: Math.round(performance.now() - start),
+          detail: "PostgreSQL aktif",
+        };
+      } catch (err) {
+        return {
+          status: "error" as const,
+          latencyMs: Math.round(performance.now() - start),
+          detail: err instanceof Error ? err.message : "Gagal terhubung ke DB",
+        };
+      }
+    };
+
+    // 2. FastAPI AI Service (/health)
+    const checkAi = async () => {
+      if (env.USE_MOCK_AI) {
+        return {
+          status: "mock" as const,
+          latencyMs: 0,
+          detail: "Mode Mock AI aktif",
+        };
+      }
+      if (!env.AI_API_URL) {
+        return {
+          status: "degraded" as const,
+          latencyMs: 0,
+          detail: "AI_API_URL belum diset",
+        };
+      }
+
+      const start = performance.now();
+      try {
+        const res = await fetch(new URL("/health", env.AI_API_URL), {
           headers: env.AI_API_KEY ? { "X-API-Key": env.AI_API_KEY } : undefined,
           signal: AbortSignal.timeout(3000),
         });
-        aiLatencyMs = Math.round(performance.now() - aiStart);
-        if (res.ok) {
-          aiStatus = "ok";
-          aiDetail = `FastAPI merespons HTTP ${res.status}`;
-        } else {
-          aiStatus = "degraded";
-          aiDetail = `FastAPI mengembalikan HTTP ${res.status}`;
-        }
-      } catch (error) {
-        aiLatencyMs = Math.round(performance.now() - aiStart);
-        aiStatus = "degraded";
-        aiDetail =
-          error instanceof Error
-            ? `Koneksi gagal: ${error.message}`
-            : "Layanan AI tidak dapat dijangkau";
+        return {
+          status: res.ok ? ("ok" as const) : ("degraded" as const),
+          latencyMs: Math.round(performance.now() - start),
+          detail: `FastAPI HTTP ${res.status}`,
+        };
+      } catch (err) {
+        return {
+          status: "degraded" as const,
+          latencyMs: Math.round(performance.now() - start),
+          detail:
+            err instanceof Error ? err.message : "Layanan AI tidak terjangkau",
+        };
       }
-    }
+    };
 
-    const telegramStatus: "ok" | "degraded" = env.TELEGRAM_BOT_TOKEN
-      ? "ok"
-      : "degraded";
-    const telegramDetail =
-      env.TELEGRAM_BOT_MODE === "webhook"
-        ? `Mode Webhook · Secret ${env.TELEGRAM_WEBHOOK_SECRET ? "terpasang" : "belum diset"}`
-        : "Mode Long Polling aktif";
+    // 3. Telegram Bot API (getMe sekalian validasi token asli)
+    const checkTelegram = async () => {
+      if (!env.TELEGRAM_BOT_TOKEN) {
+        return {
+          status: "degraded" as const,
+          latencyMs: 0,
+          mode: env.TELEGRAM_BOT_MODE,
+          detail: "TELEGRAM_BOT_TOKEN belum diset",
+        };
+      }
 
-    const s3Configured = Boolean(
-      process.env.S3_BUCKET_NAME &&
-        process.env.S3_ACCESS_KEY_ID &&
-        process.env.S3_SECRET_ACCESS_KEY,
-    );
+      const start = performance.now();
+      try {
+        const res = await fetch(
+          `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getMe`,
+          { signal: AbortSignal.timeout(3000) },
+        );
+        const data = (await res.json()) as {
+          ok?: boolean;
+          result?: { username?: string };
+        };
+        const latencyMs = Math.round(performance.now() - start);
+
+        if (res.ok && data.ok) {
+          return {
+            status: "ok" as const,
+            latencyMs,
+            mode: env.TELEGRAM_BOT_MODE,
+            detail: `@${data.result?.username ?? "bot"} · Mode ${env.TELEGRAM_BOT_MODE}`,
+          };
+        }
+
+        return {
+          status: "degraded" as const,
+          latencyMs,
+          mode: env.TELEGRAM_BOT_MODE,
+          detail: `Token ditolak (HTTP ${res.status})`,
+        };
+      } catch (err) {
+        return {
+          status: "degraded" as const,
+          latencyMs: Math.round(performance.now() - start),
+          mode: env.TELEGRAM_BOT_MODE,
+          detail:
+            err instanceof Error ? err.message : "Telegram API gagal dijangkau",
+        };
+      }
+    };
+
+    const [database, aiService, telegram, storage] = await Promise.all([
+      checkDb(),
+      checkAi(),
+      checkTelegram(),
+      checkS3Health(),
+    ]);
 
     return {
       checkedAt: new Date(),
-      database: {
-        status: dbStatus,
-        latencyMs: dbLatencyMs,
-        detail: dbDetail,
-      },
-      aiService: {
-        status: aiStatus,
-        latencyMs: aiLatencyMs,
-        detail: aiDetail,
-      },
-      telegram: {
-        status: telegramStatus,
-        mode: env.TELEGRAM_BOT_MODE,
-        detail: telegramDetail,
-      },
-      storage: {
-        status: (s3Configured ? "ok" : "unconfigured") as "ok" | "unconfigured",
-        detail: s3Configured
-          ? `Bucket ${process.env.S3_BUCKET_NAME} terkonfigurasi`
-          : "Variabel S3 belum dikonfigurasi",
-      },
+      database,
+      aiService,
+      telegram,
+      storage,
     };
   }),
 

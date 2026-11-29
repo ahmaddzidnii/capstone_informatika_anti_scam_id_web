@@ -1,15 +1,8 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import {
-  LuDatabase,
-  LuDownload,
-  LuFileJson,
-  LuFileSpreadsheet,
-  LuInfo,
-} from "react-icons/lu";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
+import { LuDownload, LuFileJson, LuFileSpreadsheet } from "react-icons/lu";
+
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,26 +11,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+
 import { toast } from "@/components/ui/toast";
 import {
   exportRecordsToCsv,
   exportRecordsToJson,
-  formatDateTimeId,
-  PLATFORM_LABEL,
-  REPORT_STATUS_META,
-  type ReportPlatformValue,
-  type ReportStatusValue,
-  SCAM_MODUS_LABEL,
-  type ScamModusValue,
 } from "@/features/admin/constants";
 import { useTRPC } from "@/trpc/client";
 
@@ -106,8 +84,7 @@ export function DatasetExportDialog({
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 font-bold text-xl">
-            <LuDatabase className="h-5 w-5 text-primary" />
-            Ekspor Dataset Bersih untuk Tim AI
+            Ekspor Dataset
           </DialogTitle>
           <DialogDescription className="text-xs sm:text-sm">
             Mengunduh laporan yang telah dimoderasi administrator untuk
@@ -116,17 +93,6 @@ export function DatasetExportDialog({
         </DialogHeader>
 
         <div className="space-y-4 pt-2">
-          <Alert>
-            <LuInfo className="h-4 w-4" />
-            <AlertTitle>Prinsip Pemisahan Prediksi AI &amp; Dataset</AlertTitle>
-            <AlertDescription>
-              Hanya laporan dengan status final{" "}
-              <strong>Terverifikasi Penipuan</strong> dan{" "}
-              <strong>Ditolak (Normal)</strong> yang disertakan. Laporan yang
-              masih menunggu verifikasi atau belum cukup bukti tidak diekspor.
-            </AlertDescription>
-          </Alert>
-
           <div className="grid grid-cols-3 gap-3">
             <div className="rounded-lg border bg-card p-3">
               <p className="text-muted-foreground text-xs">Total Data Siap</p>
@@ -150,71 +116,7 @@ export function DatasetExportDialog({
             </div>
           </div>
 
-          {datasetQuery.isLoading ? (
-            <Skeleton className="h-48 w-full rounded-lg" />
-          ) : rows.length === 0 ? (
-            <div className="flex h-36 items-center justify-center rounded-lg border border-dashed text-center text-muted-foreground text-sm">
-              Belum ada laporan berstatus Terverifikasi Penipuan atau Ditolak
-              untuk diekspor.
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <p className="font-medium text-muted-foreground text-xs">
-                Pratinjau {Math.min(5, rows.length)} data terbaru:
-              </p>
-              <div className="overflow-x-auto rounded-lg border">
-                <Table>
-                  <TableHeader className="bg-muted/40">
-                    <TableRow>
-                      <TableHead>Cuplikan Teks</TableHead>
-                      <TableHead>Platform</TableHead>
-                      <TableHead>Modus</TableHead>
-                      <TableHead>Label Final</TableHead>
-                      <TableHead className="whitespace-nowrap">
-                        Diperbarui
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {rows.slice(0, 5).map((item) => {
-                      const statusMeta =
-                        REPORT_STATUS_META[item.status as ReportStatusValue];
-                      return (
-                        <TableRow key={item.id}>
-                          <TableCell className="max-w-[260px] truncate text-xs">
-                            {item.content}
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap text-xs">
-                            {PLATFORM_LABEL[
-                              item.platform as ReportPlatformValue
-                            ] ?? item.platform}
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap text-xs">
-                            {SCAM_MODUS_LABEL[
-                              item.suspectedModus as ScamModusValue
-                            ] ?? item.suspectedModus}
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap">
-                            <Badge
-                              variant={statusMeta?.variant ?? "outline"}
-                              className={statusMeta?.badgeClass}
-                            >
-                              {statusMeta?.label ?? item.status}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap text-muted-foreground text-xs">
-                            {formatDateTimeId(item.updatedAt)}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </div>
-            </div>
-          )}
-
-          <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end">
+          <div className="flex flex-col-reverse gap-2 pt-4 sm:flex-row sm:justify-end">
             <Button
               type="button"
               variant="outline"

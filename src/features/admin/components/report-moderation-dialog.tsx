@@ -8,17 +8,14 @@ import {
   LuCopy,
   LuExternalLink,
   LuFileText,
-  LuHistory,
-  LuImageOff,
   LuLoaderCircle,
-  LuShieldAlert,
 } from "react-icons/lu";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -124,15 +121,15 @@ export function ReportModerationDialog({
 
       toast.add({
         type: "success",
-        title: "Status moderasi berhasil diperbarui",
-        description: `Laporan #${report?.id.slice(0, 8)} disimpan sebagai ${REPORT_STATUS_META[draftStatus].label}.`,
+        title: "Moderasi disimpan",
+        description: `Laporan #${report?.id.slice(0, 8)} diperbarui ke ${REPORT_STATUS_META[draftStatus].label}.`,
       });
       onClose();
     },
     onError: (err) => {
       toast.add({
         type: "error",
-        title: "Gagal menyimpan moderasi",
+        title: "Gagal menyimpan",
         description: err.message || "Terjadi kesalahan saat menyimpan data.",
       });
     },
@@ -148,6 +145,9 @@ export function ReportModerationDialog({
 
   const checkInfo = detail?.check ?? report?.check ?? null;
   const reviews = detail?.reviews ?? [];
+  const currentStatusMeta = activeReport
+    ? REPORT_STATUS_META[activeReport.status as ReportStatusValue]
+    : null;
 
   async function handleCopyContent() {
     if (!activeReport?.content) return;
@@ -174,52 +174,50 @@ export function ReportModerationDialog({
         if (!open && !reviewMutation.isPending) onClose();
       }}
     >
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
-        <DialogHeader>
-          <DialogTitle className="flex flex-wrap items-center gap-2 font-bold text-xl">
-            <span>Detail Laporan</span>
+      <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
+        <DialogHeader className="shrink-0 border-b px-6 py-4">
+          <DialogTitle className="flex flex-wrap items-center gap-2.5 font-semibold text-lg tracking-tight">
+            <span>Laporan</span>
             {report && (
-              <span className="font-mono font-semibold text-base text-muted-foreground">
+              <span className="font-mono font-normal text-muted-foreground text-sm">
                 #{report.id.slice(0, 8)}
               </span>
             )}
+            {currentStatusMeta && (
+              <Badge variant="outline" className="font-medium text-xs">
+                {currentStatusMeta.label}
+              </Badge>
+            )}
           </DialogTitle>
-          <DialogDescription className="text-xs sm:text-sm">
-            Tinjau konten, bukti pendukung, dan riwayat audit sebelum menetapkan
-            status moderasi final.
-          </DialogDescription>
         </DialogHeader>
 
         {activeReport && (
-          <div className="grid grid-cols-1 gap-6 pt-2 md:grid-cols-12">
-            {/* Kolom Kiri: Informasi Laporan, Bukti & Audit Trail */}
-            <div className="space-y-5 md:col-span-7">
-              <div className="space-y-2 rounded-xl border bg-muted/20 p-4">
-                <h3 className="font-semibold text-foreground text-sm">
-                  Metadata Pelaporan
-                </h3>
-                <dl className="grid grid-cols-[120px_1fr] gap-y-1.5 text-xs sm:text-sm">
-                  <dt className="text-muted-foreground">Pelapor:</dt>
-                  <dd className="font-medium">
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+            <div className="grid grid-cols-1 gap-8 md:grid-cols-12">
+              {/* Kolom Kiri: Konten & Bukti */}
+              <div className="space-y-6 md:col-span-7">
+                <dl className="grid grid-cols-[110px_1fr] gap-y-2 text-xs sm:text-sm">
+                  <dt className="text-muted-foreground">Pelapor</dt>
+                  <dd className="break-words font-medium text-foreground">
                     {report?.reporter
-                      ? `${report.reporter.name} (${report.reporter.email})`
-                      : "Guest / Anonim"}
+                      ? `${report.reporter.name} · ${report.reporter.email}`
+                      : "Anonim"}
                   </dd>
 
-                  <dt className="text-muted-foreground">Tanggal Masuk:</dt>
-                  <dd className="font-medium">
+                  <dt className="text-muted-foreground">Waktu masuk</dt>
+                  <dd className="text-foreground">
                     {formatDateTimeId(activeReport.createdAt)}
                   </dd>
 
-                  <dt className="text-muted-foreground">Platform:</dt>
-                  <dd className="font-medium">
+                  <dt className="text-muted-foreground">Platform</dt>
+                  <dd className="text-foreground">
                     {PLATFORM_LABEL[
                       activeReport.platform as ReportPlatformValue
                     ] ?? activeReport.platform}
                   </dd>
 
-                  <dt className="text-muted-foreground">Modus Saat Ini:</dt>
-                  <dd className="font-medium">
+                  <dt className="text-muted-foreground">Modus awal</dt>
+                  <dd className="text-foreground">
                     {SCAM_MODUS_LABEL[
                       activeReport.suspectedModus as ScamModusValue
                     ] ?? activeReport.suspectedModus}
@@ -227,330 +225,309 @@ export function ReportModerationDialog({
 
                   {report?.document && (
                     <>
-                      <dt className="text-muted-foreground">Lampiran File:</dt>
-                      <dd className="inline-flex items-center gap-1.5 font-medium">
-                        <LuFileText className="h-3.5 w-3.5 text-primary" />
+                      <dt className="text-muted-foreground">Dokumen</dt>
+                      <dd className="inline-flex items-center gap-1.5 break-all text-foreground">
+                        <LuFileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                         <span>{report.document.fileName}</span>
                       </dd>
                     </>
                   )}
                 </dl>
-              </div>
 
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label className="font-semibold text-xs">
-                    Isi Pesan / Teks yang Dilaporkan
-                  </Label>
-                  <button
-                    type="button"
-                    onClick={handleCopyContent}
-                    className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-muted-foreground text-xs transition-colors hover:bg-muted hover:text-foreground"
-                  >
-                    {copied ? (
-                      <>
-                        <LuCheck className="h-3.5 w-3.5 text-emerald-600" />
-                        <span className="text-emerald-600">Tersalin</span>
-                      </>
-                    ) : (
-                      <>
-                        <LuCopy className="h-3.5 w-3.5" />
-                        <span>Salin</span>
-                      </>
-                    )}
-                  </button>
+                <div className="space-y-2 border-t pt-5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-muted-foreground text-xs">
+                      Pesan yang dilaporkan
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyContent}
+                      className="inline-flex items-center gap-1 text-muted-foreground text-xs transition-colors hover:text-foreground"
+                    >
+                      {copied ? (
+                        <>
+                          <LuCheck className="h-3.5 w-3.5 text-emerald-600" />
+                          <span className="text-emerald-600">Tersalin</span>
+                        </>
+                      ) : (
+                        <>
+                          <LuCopy className="h-3.5 w-3.5" />
+                          <span>Salin</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <div className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-md border bg-muted/30 p-3.5 text-foreground text-xs leading-relaxed sm:text-sm">
+                    {activeReport.content}
+                  </div>
                 </div>
-                <Textarea
-                  readOnly
-                  value={activeReport.content}
-                  className="min-h-[100px] resize-none bg-muted/40 text-xs leading-relaxed sm:text-sm"
-                />
-              </div>
 
-              <div className="space-y-1.5">
-                <Label className="font-semibold text-xs">
-                  Kronologi dari Pelapor
-                </Label>
-                <Textarea
-                  readOnly
-                  value={
-                    activeReport.chronology ??
-                    "Pelapor tidak menyertakan kronologi tambahan."
-                  }
-                  className="min-h-[72px] resize-none bg-muted/40 text-xs leading-relaxed sm:text-sm"
-                />
-              </div>
-
-              {/* Bukti Pendukung (Signed URL S3) */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label className="font-semibold text-xs">
-                    Bukti Pendukung
-                  </Label>
-                  <span className="text-[11px] text-muted-foreground">
-                    Akses terbatas admin · tidak dipublikasikan
+                <div className="space-y-1.5">
+                  <span className="block font-medium text-muted-foreground text-xs">
+                    Kronologi
                   </span>
+                  {activeReport.chronology ? (
+                    <p className="whitespace-pre-wrap text-foreground/90 text-xs leading-relaxed sm:text-sm">
+                      {activeReport.chronology}
+                    </p>
+                  ) : (
+                    <p className="text-muted-foreground text-xs">
+                      Tidak ada kronologi tambahan.
+                    </p>
+                  )}
                 </div>
 
-                {detailQuery.isLoading ? (
-                  <Skeleton className="h-36 w-full rounded-lg" />
-                ) : evidenceUrl ? (
-                  isPdfEvidence ? (
-                    <div className="flex items-center justify-between rounded-lg border bg-card p-3.5">
-                      <div className="flex items-center gap-2.5 text-sm">
-                        <LuFileText className="h-5 w-5 text-primary" />
-                        <span>Dokumen Bukti (PDF)</span>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        nativeButton={false}
-                        render={
-                          <a
-                            href={evidenceUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            Buka Dokumen
-                            <LuExternalLink className="ml-1.5 h-3.5 w-3.5" />
-                          </a>
-                        }
-                      />
-                    </div>
-                  ) : (
-                    <div className="overflow-hidden rounded-lg border bg-muted/20">
-                      {/* biome-ignore lint/performance/noImgElement: signed S3 URL preview */}
-                      <img
-                        src={evidenceUrl}
-                        alt="Bukti pendukung laporan"
-                        className="max-h-64 w-full object-contain"
-                      />
-                    </div>
-                  )
-                ) : (
-                  <div className="flex h-24 w-full flex-col items-center justify-center rounded-lg border border-dashed bg-muted/20 p-4 text-center">
-                    <LuImageOff className="mb-1 h-4 w-4 text-muted-foreground" />
-                    <span className="text-muted-foreground text-xs">
-                      Pelapor tidak melampirkan file bukti pendukung.
+                <div className="space-y-2 border-t pt-5">
+                  <div className="flex items-baseline justify-between">
+                    <span className="font-medium text-muted-foreground text-xs">
+                      Lampiran bukti
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      Privat · khusus admin
                     </span>
                   </div>
-                )}
-              </div>
 
-              {/* Riwayat Audit Moderasi */}
-              <div className="space-y-2 border-t pt-4">
-                <h3 className="flex items-center gap-1.5 font-semibold text-foreground text-xs uppercase tracking-wider">
-                  <LuHistory className="h-3.5 w-3.5" />
-                  Jejak Audit Moderasi ({reviews.length})
-                </h3>
-
-                {detailQuery.isLoading ? (
-                  <Skeleton className="h-16 w-full rounded-lg" />
-                ) : reviews.length === 0 ? (
-                  <p className="text-muted-foreground text-xs">
-                    Belum ada riwayat peninjauan oleh administrator.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {reviews.map((rev) => {
-                      const prevLabel =
-                        REPORT_STATUS_META[
-                          rev.previousStatus as ReportStatusValue
-                        ]?.label ?? rev.previousStatus;
-                      const nextLabel =
-                        REPORT_STATUS_META[rev.newStatus as ReportStatusValue]
-                          ?.label ?? rev.newStatus;
-
-                      return (
-                        <div
-                          key={rev.id}
-                          className="space-y-1 rounded-lg border bg-card p-3 text-xs"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-semibold text-foreground">
-                              {rev.reviewer?.name ?? "Administrator"}
-                            </span>
-                            <span className="text-muted-foreground">
-                              {formatDateTimeId(rev.createdAt)}
-                            </span>
-                          </div>
-                          <p className="text-muted-foreground">
-                            {prevLabel} →{" "}
-                            <span className="font-medium text-foreground">
-                              {nextLabel}
-                            </span>
-                          </p>
-                          {rev.notes && (
-                            <p className="rounded bg-muted/40 px-2.5 py-1.5 text-foreground/90">
-                              {rev.notes}
-                            </p>
-                          )}
+                  {detailQuery.isLoading ? (
+                    <Skeleton className="h-32 w-full rounded-md" />
+                  ) : evidenceUrl ? (
+                    isPdfEvidence ? (
+                      <div className="flex items-center justify-between rounded-md border px-3.5 py-2.5">
+                        <div className="flex items-center gap-2 text-xs sm:text-sm">
+                          <LuFileText className="h-4 w-4 text-muted-foreground" />
+                          <span>File Bukti (PDF)</span>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Kolom Kanan: Prediksi Awal AI & Keputusan Moderasi Admin */}
-            <div className="flex flex-col justify-between space-y-6 rounded-xl border bg-muted/20 p-4 md:col-span-5">
-              <div className="space-y-4">
-                <h3 className="font-semibold text-foreground text-sm">
-                  Panel Keputusan Administrator
-                </h3>
-
-                {/* Prediksi Awal AI (Jika laporan tertaut ke hasil Check) */}
-                {checkInfo ? (
-                  <div className="space-y-2 rounded-lg border bg-card p-3 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-1.5 font-semibold text-foreground">
-                        <LuShieldAlert className="h-4 w-4 text-primary" />
-                        Prediksi Awal AI
-                      </span>
-                      <Badge
-                        variant="outline"
-                        className={
-                          PREDICTION_LABEL_META[
-                            checkInfo.predictionLabel as PredictionLabelValue
-                          ]?.badgeClass
-                        }
-                      >
-                        {PREDICTION_LABEL_META[
-                          checkInfo.predictionLabel as PredictionLabelValue
-                        ]?.label ?? checkInfo.predictionLabel}{" "}
-                        (
-                        {formatConfidencePercent(
-                          checkInfo.confidenceScore,
-                          checkInfo.predictionLabel,
-                        )}
-                        %)
-                      </Badge>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground leading-relaxed">
-                      Prediksi model AI hanya berfungsi sebagai referensi awal
-                      dan tidak otomatis menentukan status kebenaran laporan.
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          nativeButton={false}
+                          render={
+                            <a
+                              href={evidenceUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              Buka
+                              <LuExternalLink className="ml-1.5 h-3.5 w-3.5" />
+                            </a>
+                          }
+                        />
+                      </div>
+                    ) : (
+                      <div className="overflow-hidden rounded-md border bg-muted/20">
+                        {/* biome-ignore lint/performance/noImgElement: signed S3 URL preview */}
+                        <img
+                          src={evidenceUrl}
+                          alt="Lampiran bukti laporan"
+                          className="max-h-64 w-full object-contain"
+                        />
+                      </div>
+                    )
+                  ) : (
+                    <p className="text-muted-foreground text-xs">
+                      Tidak ada lampiran bukti.
                     </p>
-                    {report?.id &&
+                  )}
+                </div>
+
+                <div className="space-y-3 border-t pt-5">
+                  <span className="block font-medium text-muted-foreground text-xs">
+                    Riwayat moderasi ({reviews.length})
+                  </span>
+
+                  {detailQuery.isLoading ? (
+                    <Skeleton className="h-14 w-full rounded-md" />
+                  ) : reviews.length === 0 ? (
+                    <p className="text-muted-foreground text-xs">
+                      Belum ada riwayat peninjauan.
+                    </p>
+                  ) : (
+                    <div className="divide-y rounded-md border">
+                      {reviews.map((rev) => {
+                        const prevLabel =
+                          REPORT_STATUS_META[
+                            rev.previousStatus as ReportStatusValue
+                          ]?.label ?? rev.previousStatus;
+                        const nextLabel =
+                          REPORT_STATUS_META[rev.newStatus as ReportStatusValue]
+                            ?.label ?? rev.newStatus;
+
+                        return (
+                          <div
+                            key={rev.id}
+                            className="space-y-1 px-3.5 py-2.5 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-medium text-foreground">
+                                {rev.reviewer?.name ?? "Admin"}
+                              </span>
+                              <span className="text-muted-foreground">
+                                {formatDateTimeId(rev.createdAt)}
+                              </span>
+                            </div>
+                            <p className="text-muted-foreground">
+                              {prevLabel} →{" "}
+                              <span className="font-medium text-foreground">
+                                {nextLabel}
+                              </span>
+                            </p>
+                            {rev.notes && (
+                              <p className="pt-0.5 text-foreground/85">
+                                “{rev.notes}”
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Kolom Kanan: Keputusan Moderasi */}
+              <div className="md:col-span-5 md:pl-6">
+                <div className="space-y-4 md:sticky md:top-0">
+                  <div className="space-y-2 border-b pb-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-muted-foreground text-xs">
+                        Deteksi AI
+                      </span>
+                      {checkInfo ? (
+                        <Badge
+                          variant="outline"
+                          className={
+                            PREDICTION_LABEL_META[
+                              checkInfo.predictionLabel as PredictionLabelValue
+                            ]?.badgeClass
+                          }
+                        >
+                          {PREDICTION_LABEL_META[
+                            checkInfo.predictionLabel as PredictionLabelValue
+                          ]?.label ?? checkInfo.predictionLabel}{" "}
+                          ·{" "}
+                          {formatConfidencePercent(
+                            checkInfo.confidenceScore,
+                            checkInfo.predictionLabel,
+                          )}
+                          %
+                        </Badge>
+                      ) : (
+                        <span className="text-muted-foreground text-xs">
+                          Manual (<code className="font-mono">/lapor</code>)
+                        </span>
+                      )}
+                    </div>
+
+                    {checkInfo &&
+                      report?.id &&
                       "checkId" in activeReport &&
                       activeReport.checkId && (
                         <Link
                           href={`/checks/${activeReport.checkId}/results`}
                           target="_blank"
-                          className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                          className="inline-flex items-center gap-1 font-medium text-primary text-xs hover:underline"
                         >
-                          Lihat detail pemeriksaan AI
+                          Lihat hasil analisis AI
                           <LuExternalLink className="h-3 w-3" />
                         </Link>
                       )}
                   </div>
-                ) : (
-                  <div className="rounded-lg border border-dashed bg-card p-3 text-muted-foreground text-xs">
-                    Laporan ini dikirim langsung tanpa pemeriksaan AI sebelumnya
-                    (mis. melalui perintah{" "}
-                    <code className="font-mono">/lapor</code>).
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="admin-status-select" className="text-xs">
+                      Status moderasi
+                    </Label>
+                    <Select
+                      items={REPORT_STATUS_OPTIONS}
+                      value={draftStatus}
+                      disabled={reviewMutation.isPending}
+                      onValueChange={(val) => {
+                        if (val) setDraftStatus(val as ReportStatusValue);
+                      }}
+                    >
+                      <SelectTrigger
+                        id="admin-status-select"
+                        className="w-full"
+                      >
+                        <SelectValue placeholder="Pilih status" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {REPORT_STATUS_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
-                )}
 
-                {/* Dropdown Ubah Status */}
-                <div className="space-y-1.5">
-                  <Label htmlFor="admin-status-select" className="text-xs">
-                    Status Moderasi <span className="text-destructive">*</span>
-                  </Label>
-                  <Select
-                    items={REPORT_STATUS_OPTIONS}
-                    value={draftStatus}
-                    disabled={reviewMutation.isPending}
-                    onValueChange={(val) => {
-                      if (val) setDraftStatus(val as ReportStatusValue);
-                    }}
-                  >
-                    <SelectTrigger
-                      id="admin-status-select"
-                      className="w-full bg-background"
+                  <div className="space-y-1.5">
+                    <Label htmlFor="admin-modus-select" className="text-xs">
+                      Kategori modus
+                    </Label>
+                    <Select
+                      items={SCAM_MODUS_OPTIONS}
+                      value={draftModus}
+                      disabled={reviewMutation.isPending}
+                      onValueChange={(val) => {
+                        if (val) setDraftModus(val as ScamModusValue);
+                      }}
                     >
-                      <SelectValue placeholder="Pilih status baru" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {REPORT_STATUS_OPTIONS.map((opt) => (
-                        <SelectItem key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                      <SelectTrigger id="admin-modus-select" className="w-full">
+                        <SelectValue placeholder="Pilih modus" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SCAM_MODUS_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
 
-                {/* Dropdown Koreksi Modus */}
-                <div className="space-y-1.5">
-                  <Label htmlFor="admin-modus-select" className="text-xs">
-                    Klasifikasi Modus Penipuan
-                  </Label>
-                  <Select
-                    items={SCAM_MODUS_OPTIONS}
-                    value={draftModus}
-                    disabled={reviewMutation.isPending}
-                    onValueChange={(val) => {
-                      if (val) setDraftModus(val as ScamModusValue);
-                    }}
-                  >
-                    <SelectTrigger
-                      id="admin-modus-select"
-                      className="w-full bg-background"
-                    >
-                      <SelectValue placeholder="Pilih modus" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {SCAM_MODUS_OPTIONS.map((opt) => (
-                        <SelectItem key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="admin-review-notes" className="text-xs">
+                      Catatan moderasi{" "}
+                      <span className="font-normal text-muted-foreground">
+                        (opsional)
+                      </span>
+                    </Label>
+                    <Textarea
+                      id="admin-review-notes"
+                      maxLength={1000}
+                      disabled={reviewMutation.isPending}
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder="Tambahkan alasan atau konteks keputusan..."
+                      className="min-h-[120px] resize-none text-xs sm:text-sm"
+                    />
+                  </div>
                 </div>
-
-                {/* Catatan Audit */}
-                <div className="space-y-1.5">
-                  <Label htmlFor="admin-review-notes" className="text-xs">
-                    Catatan Verifikasi (Audit Trail)
-                  </Label>
-                  <Textarea
-                    id="admin-review-notes"
-                    maxLength={1000}
-                    disabled={reviewMutation.isPending}
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Tuliskan alasan keputusan moderasi atau catatan kualitas data..."
-                    className="min-h-[110px] resize-none bg-background text-xs sm:text-sm"
-                  />
-                </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={reviewMutation.isPending}
-                  onClick={onClose}
-                >
-                  Batal
-                </Button>
-                <Button
-                  type="button"
-                  disabled={reviewMutation.isPending}
-                  onClick={handleSave}
-                >
-                  {reviewMutation.isPending && (
-                    <LuLoaderCircle className="mr-2 h-4 w-4 animate-spin" />
-                  )}
-                  Simpan Keputusan
-                </Button>
               </div>
             </div>
           </div>
         )}
+
+        <DialogFooter className="shrink-0 flex-col-reverse gap-2 border-t px-6 py-3.5 sm:flex-row sm:justify-end">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={reviewMutation.isPending}
+            onClick={onClose}
+          >
+            Batal
+          </Button>
+          <Button
+            type="button"
+            disabled={reviewMutation.isPending}
+            onClick={handleSave}
+          >
+            {reviewMutation.isPending && (
+              <LuLoaderCircle className="mr-2 h-4 w-4 animate-spin" />
+            )}
+            Simpan keputusan
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

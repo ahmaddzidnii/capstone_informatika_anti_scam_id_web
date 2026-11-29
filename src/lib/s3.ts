@@ -3,6 +3,7 @@
 import crypto from "node:crypto";
 import {
   GetObjectCommand,
+  HeadBucketCommand,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -44,4 +45,40 @@ export async function getEvidenceSignedUrl(
   });
 
   return getSignedUrl(s3, command, { expiresIn: expiresInSeconds });
+}
+
+export async function checkS3Health() {
+  const bucket = process.env.S3_BUCKET_NAME;
+  if (
+    !bucket ||
+    !process.env.S3_ENDPOINT ||
+    !process.env.S3_ACCESS_KEY_ID ||
+    !process.env.S3_SECRET_ACCESS_KEY
+  ) {
+    return {
+      status: "unconfigured" as const,
+      latencyMs: 0,
+      detail: "Variabel Backblaze S3 belum lengkap",
+    };
+  }
+
+  const start = performance.now();
+  try {
+    await s3.send(new HeadBucketCommand({ Bucket: bucket }), {
+      abortSignal: AbortSignal.timeout(3000),
+    });
+
+    return {
+      status: "ok" as const,
+      latencyMs: Math.round(performance.now() - start),
+      detail: `Bucket ${bucket} terhubung`,
+    };
+  } catch (error) {
+    return {
+      status: "degraded" as const,
+      latencyMs: Math.round(performance.now() - start),
+      detail:
+        error instanceof Error ? error.message : "Gagal mengakses bucket B2",
+    };
+  }
 }

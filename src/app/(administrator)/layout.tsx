@@ -1,6 +1,5 @@
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
-import { AdminForbiddenView } from "@/features/admin/components/admin-forbidden";
+import { notFound, redirect } from "next/navigation";
 import { AdminShell } from "@/features/admin/components/admin-shell";
 import { auth } from "@/lib/auth";
 import { callbackSDK } from "@/lib/callback-sdk";
@@ -38,13 +37,8 @@ export default async function AdminLayout({
   const roles =
     session.user.role?.split(",").map((r) => r.trim().toLowerCase()) ?? [];
 
-  if (!roles.includes("admin")) {
-    return (
-      <AdminForbiddenView
-        userName={session.user.name}
-        userEmail={session.user.email}
-      />
-    );
+  if (!session || !roles.includes("admin")) {
+    return notFound();
   }
 
   return (
