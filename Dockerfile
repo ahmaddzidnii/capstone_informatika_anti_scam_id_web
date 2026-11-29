@@ -42,7 +42,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV SKIP_ENV_VALIDATION=1
 
 # Generate ulang Prisma Client setelah source code lengkap di-copy
-RUN npx prisma generate
+RUN DATABASE_URL="postgresql://user:pass@localhost:5432/db" npx prisma generate
 
 RUN if [ -f package-lock.json ]; then \
     npm run build; \
