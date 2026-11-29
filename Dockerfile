@@ -40,6 +40,8 @@ COPY . .
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 
+RUN DATABASE_URL="postgresql://user:pass@localhost:5432/db" npx prisma generate
+
 RUN SKIP_ENV_VALIDATION=1 \
     LOG_LEVEL="info" \
     USE_MOCK_AI="false" \
