@@ -7,7 +7,14 @@ FROM node:${NODE_VERSION} AS dependencies
 
 WORKDIR /app
 
+# Prisma membutuhkan OpenSSL di image slim
+RUN apt-get update -y && apt-get install -y --no-install-recommends openssl ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
+# Copy package files + folder prisma agar script postinstall (prisma generate) berjalan
 COPY package.json yarn.lock* package-lock.json* pnpm-lock.yaml* pnpm-workspace.yaml* .npmrc* ./
+COPY prisma ./prisma/
+COPY prisma.config.* ./
 
 RUN --mount=type=cache,target=/root/.npm \
     --mount=type=cache,target=/usr/local/share/.cache/yarn \
@@ -36,11 +43,6 @@ ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV SKIP_ENV_VALIDATION=1
 
-# Generate Prisma Client jika schema tersedia
-RUN if [ -f prisma/schema.prisma ] && [ -f ./node_modules/.bin/prisma ]; then \
-    ./node_modules/.bin/prisma generate; \
-  fi
-
 RUN if [ -f package-lock.json ]; then \
     npm run build; \
   elif [ -f yarn.lock ]; then \
@@ -57,6 +59,10 @@ RUN if [ -f package-lock.json ]; then \
 FROM node:${NODE_VERSION} AS runner
 
 WORKDIR /app
+
+# OpenSSL tetap dibutuhkan saat runtime untuk engine Prisma
+RUN apt-get update -y && apt-get install -y --no-install-recommends openssl ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
 
 ENV NODE_ENV=production
 ENV PORT=3000
