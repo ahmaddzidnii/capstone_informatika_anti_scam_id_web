@@ -1,7 +1,12 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { parseAsInteger, parseAsString, useQueryStates } from "nuqs";
+import {
+  parseAsInteger,
+  parseAsString,
+  parseAsStringLiteral,
+  useQueryStates,
+} from "nuqs";
 import { Suspense, useEffect, useState } from "react";
 import {
   LuChevronLeft,
@@ -55,9 +60,25 @@ import { useTRPC } from "@/trpc/client";
 
 const PAGE_SIZE = 10;
 
-const STATUS_FILTER_ITEMS = [
-  { value: "semua", label: "Semua Status" },
-  ...REPORT_STATUS_OPTIONS,
+const QUEUE_STATUSES: ReportStatusValue[] = ["PENDING", "IN_REVIEW"];
+const ARCHIVE_STATUSES: ReportStatusValue[] = [
+  "VERIFIED_SCAM",
+  "REJECTED",
+  "INSUFFICIENT_EVIDENCE",
+];
+
+const QUEUE_FILTER_ITEMS = [
+  { value: "semua", label: "Semua Antrean" },
+  ...REPORT_STATUS_OPTIONS.filter((opt) =>
+    QUEUE_STATUSES.includes(opt.value as ReportStatusValue),
+  ),
+];
+
+const ARCHIVE_FILTER_ITEMS = [
+  { value: "semua", label: "Semua Riwayat" },
+  ...REPORT_STATUS_OPTIONS.filter((opt) =>
+    ARCHIVE_STATUSES.includes(opt.value as ReportStatusValue),
+  ),
 ];
 
 const MODUS_FILTER_ITEMS = [
@@ -82,8 +103,9 @@ const REPORT_STATUS_DOT_COLOR: Record<ReportStatusValue, string> = {
 function ModerasiLaporanContent() {
   const trpc = useTRPC();
 
-  const [{ q, status, modus, page }, setQuery] = useQueryStates(
+  const [{ tab, q, status, modus, page }, setQuery] = useQueryStates(
     {
+      tab: parseAsStringLiteral(["antrean", "selesai"]).withDefault("antrean"),
       q: parseAsString.withDefault(""),
       status: parseAsString.withDefault("semua"),
       modus: parseAsString.withDefault("semua"),
@@ -96,6 +118,12 @@ function ModerasiLaporanContent() {
   const [selectedReport, setSelectedReport] =
     useState<ReportListSummary | null>(null);
   const [isExportOpen, setIsExportOpen] = useState(false);
+
+  const isQueueTab = tab === "antrean";
+  const activeGroupStatuses = isQueueTab ? QUEUE_STATUSES : ARCHIVE_STATUSES;
+  const activeStatusFilterItems = isQueueTab
+    ? QUEUE_FILTER_ITEMS
+    : ARCHIVE_FILTER_ITEMS;
 
   useEffect(() => {
     setSearchInput(q);
@@ -114,8 +142,11 @@ function ModerasiLaporanContent() {
     trpc.admin.listReports.queryOptions({
       page,
       pageSize: PAGE_SIZE,
+      sortOrder: isQueueTab ? "asc" : "desc",
       ...(q.trim() ? { search: q.trim() } : {}),
-      ...(status !== "semua" ? { status: status as ReportStatusValue } : {}),
+      ...(status !== "semua"
+        ? { status: status as ReportStatusValue }
+        : { statuses: activeGroupStatuses }),
       ...(modus !== "semua" ? { suspectedModus: modus as ScamModusValue } : {}),
     }),
   );
@@ -125,6 +156,15 @@ function ModerasiLaporanContent() {
   const isError = listQuery.isError;
 
   const isFiltered = q !== "" || status !== "semua" || modus !== "semua";
+
+  function handleTabChange(nextTab: "antrean" | "selesai") {
+    if (nextTab === tab) return;
+    void setQuery({
+      tab: nextTab === "antrean" ? null : nextTab,
+      status: null,
+      page: null,
+    });
+  }
 
   function handleResetFilters() {
     setSearchInput("");
@@ -178,14 +218,62 @@ function ModerasiLaporanContent() {
 
       {/* Tabel Laporan */}
       <section className="overflow-hidden rounded-xl border bg-card">
-        {/* Toolbar */}
-        <div className="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            <h2 className="font-semibold text-base">Daftar Laporan</h2>
-            <Badge variant="secondary" className="tabular-nums">
-              {data?.total ?? 0}
+        {/* Tabs Navigasi */}
+        <div
+          role="tablist"
+          aria-label="Kategori moderasi laporan"
+          className="flex items-center gap-6 border-b px-4"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={isQueueTab}
+            onClick={() => handleTabChange("antrean")}
+            className={`-mb-px flex items-center gap-2 border-b-2 py-3.5 font-medium text-sm transition-colors ${
+              isQueueTab
+                ? "border-primary text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <span>Perlu Ditinjau</span>
+            <Badge
+              variant={isQueueTab ? "default" : "secondary"}
+              className="h-5 px-1.5 text-[11px] tabular-nums"
+            >
+              {data?.queueCount ?? 0}
             </Badge>
-          </div>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!isQueueTab}
+            onClick={() => handleTabChange("selesai")}
+            className={`-mb-px flex items-center gap-2 border-b-2 py-3.5 font-medium text-sm transition-colors ${
+              !isQueueTab
+                ? "border-primary text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <span>Selesai</span>
+            {!isQueueTab && typeof data?.total === "number" && (
+              <Badge
+                variant="secondary"
+                className="h-5 px-1.5 text-[11px] tabular-nums"
+              >
+                {data.total}
+              </Badge>
+            )}
+          </button>
+        </div>
+
+        {/* Toolbar Filter */}
+        <div className="flex flex-col gap-3 border-b bg-muted/20 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-muted-foreground text-xs">
+            {isQueueTab
+              ? "Diurutkan dari laporan yang paling lama menunggu."
+              : "Arsip laporan yang sudah memiliki keputusan moderasi."}
+          </p>
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative w-full sm:w-52">
@@ -194,12 +282,12 @@ function ModerasiLaporanContent() {
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="Cari pesan laporan..."
-                className="h-8 pl-8 text-xs"
+                className="h-8 bg-background pl-8 text-xs"
               />
             </div>
 
             <Select
-              items={STATUS_FILTER_ITEMS}
+              items={activeStatusFilterItems}
               value={status}
               onValueChange={(val) => {
                 if (val) {
@@ -207,11 +295,11 @@ function ModerasiLaporanContent() {
                 }
               }}
             >
-              <SelectTrigger className="h-8 w-full text-xs sm:w-[175px]">
+              <SelectTrigger className="h-8 w-full bg-background text-xs sm:w-[175px]">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
-                {STATUS_FILTER_ITEMS.map((opt) => (
+                {activeStatusFilterItems.map((opt) => (
                   <SelectItem key={opt.value} value={opt.value}>
                     {opt.label}
                   </SelectItem>
@@ -228,7 +316,7 @@ function ModerasiLaporanContent() {
                 }
               }}
             >
-              <SelectTrigger className="h-8 w-full text-xs sm:w-[175px]">
+              <SelectTrigger className="h-8 w-full bg-background text-xs sm:w-[175px]">
                 <SelectValue placeholder="Modus" />
               </SelectTrigger>
               <SelectContent>
@@ -286,7 +374,9 @@ function ModerasiLaporanContent() {
                     colSpan={7}
                     className="h-28 text-center text-muted-foreground text-sm"
                   >
-                    Tidak ada laporan yang cocok.
+                    {isQueueTab && !isFiltered
+                      ? "Semua laporan sudah ditinjau."
+                      : "Tidak ada laporan yang cocok."}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -394,7 +484,7 @@ function ModerasiLaporanContent() {
                             setSelectedReport(item as ReportListSummary)
                           }
                         >
-                          Tinjau
+                          {isQueueTab ? "Tinjau" : "Detail"}
                         </Button>
                       </TableCell>
                     </TableRow>

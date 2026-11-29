@@ -57,8 +57,10 @@ export const adminRouter = createTRPCRouter({
     .input(
       z.object({
         status: ReportStatusEnum.optional(),
+        statuses: z.array(ReportStatusEnum).optional(),
         suspectedModus: ScamModusEnum.optional(),
         search: z.string().optional(),
+        sortOrder: z.enum(["asc", "desc"]).default("desc"),
         page: z.number().min(1).default(1),
         pageSize: z.number().min(1).max(100).default(20),
       }),
@@ -66,7 +68,11 @@ export const adminRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       const where = {
         deletedAt: null,
-        ...(input.status ? { status: input.status } : {}),
+        ...(input.status
+          ? { status: input.status }
+          : input.statuses && input.statuses.length > 0
+            ? { status: { in: input.statuses } }
+            : {}),
         ...(input.suspectedModus
           ? { suspectedModus: input.suspectedModus }
           : {}),
@@ -80,13 +86,19 @@ export const adminRouter = createTRPCRouter({
           : {}),
       };
 
-      const [total, rawItems] = await ctx.prisma.$transaction([
+      const [total, queueCount, rawItems] = await ctx.prisma.$transaction([
         ctx.prisma.report.count({ where }),
+        ctx.prisma.report.count({
+          where: {
+            deletedAt: null,
+            status: { in: ["PENDING", "IN_REVIEW"] },
+          },
+        }),
         ctx.prisma.report.findMany({
           where,
           skip: (input.page - 1) * input.pageSize,
           take: input.pageSize,
-          orderBy: { createdAt: "desc" },
+          orderBy: { createdAt: input.sortOrder },
           include: {
             reporter: {
               select: { id: true, name: true, email: true },
@@ -117,6 +129,7 @@ export const adminRouter = createTRPCRouter({
       return {
         items,
         total,
+        queueCount,
         page: input.page,
         totalPages: Math.ceil(total / input.pageSize),
       };

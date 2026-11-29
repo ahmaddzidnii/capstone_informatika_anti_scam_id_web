@@ -18,8 +18,19 @@ const s3 = new S3Client({
   },
 });
 
+const ALLOWED_MIME_TO_EXT: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "application/pdf": "pdf",
+};
+
 export async function uploadEvidenceToS3(file: File): Promise<string> {
-  const ext = file.name.split(".").pop()?.toLowerCase() || "bin";
+  const ext = ALLOWED_MIME_TO_EXT[file.type];
+  if (!ext) {
+    throw new Error("Format file bukti tidak didukung.");
+  }
+
   const key = `reports/${Date.now()}-${crypto.randomUUID()}.${ext}`;
   const buffer = Buffer.from(await file.arrayBuffer());
 
@@ -37,11 +48,17 @@ export async function uploadEvidenceToS3(file: File): Promise<string> {
 
 export async function getEvidenceSignedUrl(
   key: string,
-  expiresInSeconds = 3600,
+  fileName?: string,
+  expiresInSeconds = 900,
 ): Promise<string> {
+  const safeName = fileName ? encodeURIComponent(fileName) : undefined;
+
   const command = new GetObjectCommand({
     Bucket: process.env.S3_BUCKET_NAME!,
     Key: key,
+    ResponseContentDisposition: safeName
+      ? `inline; filename="${safeName}"`
+      : "inline",
   });
 
   return getSignedUrl(s3, command, { expiresIn: expiresInSeconds });

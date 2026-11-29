@@ -6,7 +6,12 @@ import { useEffect, useState } from "react";
 import {
   LuCheck,
   LuCopy,
+  LuDownload,
   LuExternalLink,
+  LuFile,
+  LuFileArchive,
+  LuFileImage,
+  LuFileSpreadsheet,
   LuFileText,
   LuLoaderCircle,
 } from "react-icons/lu";
@@ -70,6 +75,71 @@ export interface ReportListSummary {
 interface ReportModerationDialogProps {
   report: ReportListSummary | null;
   onClose: () => void;
+}
+
+const BROWSER_VIEWABLE_EXTS = new Set([
+  "jpg",
+  "jpeg",
+  "png",
+  "webp",
+  "gif",
+  "pdf",
+  "txt",
+]);
+
+function canPreviewInBrowser(ext: string) {
+  return BROWSER_VIEWABLE_EXTS.has(ext.toLowerCase());
+}
+
+function getFileVisual(ext: string) {
+  const normalized = ext.toLowerCase();
+
+  if (["jpg", "jpeg", "png", "webp", "gif", "heic"].includes(normalized)) {
+    return {
+      icon: LuFileImage,
+      bg: "bg-rose-500/10 text-rose-600 dark:text-rose-400",
+    };
+  }
+  if (normalized === "pdf") {
+    return {
+      icon: LuFileText,
+      bg: "bg-red-500/10 text-red-600 dark:text-red-400",
+    };
+  }
+  if (["doc", "docx", "txt", "rtf"].includes(normalized)) {
+    return {
+      icon: LuFileText,
+      bg: "bg-blue-500/10 text-blue-600 dark:text-blue-400",
+    };
+  }
+  if (["xls", "xlsx", "csv"].includes(normalized)) {
+    return {
+      icon: LuFileSpreadsheet,
+      bg: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+    };
+  }
+  if (["zip", "rar", "7z"].includes(normalized)) {
+    return {
+      icon: LuFileArchive,
+      bg: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    };
+  }
+
+  return {
+    icon: LuFile,
+    bg: "bg-muted text-muted-foreground",
+  };
+}
+
+// Bersihkan nama file kalau isinya masih berupa S3 key (timestamp-uuid)
+function formatDisplayFileName(rawName: string, index: number) {
+  const isGeneratedKey = /^\d{10,}-[0-9a-f-]{20,}/i.test(rawName);
+  if (!isGeneratedKey) return rawName;
+
+  const ext = rawName.includes(".") ? rawName.split(".").pop() : "";
+  return ext
+    ? `Bukti_Laporan_${index + 1}.${ext}`
+    : `Bukti_Laporan_${index + 1}`;
 }
 
 export function ReportModerationDialog({
@@ -139,9 +209,6 @@ export function ReportModerationDialog({
   const activeReport = detail ?? report;
 
   const evidenceUrl = detail?.evidenceUrl ?? report?.evidenceUrl ?? null;
-  const isPdfEvidence = Boolean(
-    evidenceUrl && /\.pdf(\?|$)/i.test(evidenceUrl),
-  );
 
   const checkInfo = detail?.check ?? report?.check ?? null;
   const reviews = detail?.reviews ?? [];
@@ -282,46 +349,93 @@ export function ReportModerationDialog({
                     <span className="font-medium text-muted-foreground text-xs">
                       Lampiran bukti
                     </span>
-                    <span className="text-[11px] text-muted-foreground">
-                      Privat · khusus admin
-                    </span>
                   </div>
 
                   {detailQuery.isLoading ? (
-                    <Skeleton className="h-32 w-full rounded-md" />
+                    <Skeleton className="h-14 w-full rounded-md" />
                   ) : evidenceUrl ? (
-                    isPdfEvidence ? (
-                      <div className="flex items-center justify-between rounded-md border px-3.5 py-2.5">
-                        <div className="flex items-center gap-2 text-xs sm:text-sm">
-                          <LuFileText className="h-4 w-4 text-muted-foreground" />
-                          <span>File Bukti (PDF)</span>
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          nativeButton={false}
-                          render={
-                            <a
-                              href={evidenceUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              Buka
-                              <LuExternalLink className="ml-1.5 h-3.5 w-3.5" />
-                            </a>
-                          }
-                        />
-                      </div>
-                    ) : (
-                      <div className="overflow-hidden rounded-md border bg-muted/20">
-                        {/* biome-ignore lint/performance/noImgElement: signed S3 URL preview */}
-                        <img
-                          src={evidenceUrl}
-                          alt="Lampiran bukti laporan"
-                          className="max-h-64 w-full object-contain"
-                        />
-                      </div>
-                    )
+                    <ul className="divide-y rounded-lg border">
+                      {(Array.isArray(evidenceUrl)
+                        ? evidenceUrl
+                        : [evidenceUrl]
+                      ).map((url, idx) => {
+                        const cleanPath = url.split("?")[0] ?? "";
+                        const rawName = decodeURIComponent(
+                          cleanPath.split("/").pop() || `lampiran-${idx + 1}`,
+                        );
+                        const ext = rawName.includes(".")
+                          ? (rawName.split(".").pop()?.toUpperCase() ?? "FILE")
+                          : "FILE";
+
+                        const displayName = formatDisplayFileName(rawName, idx);
+
+                        const { icon: FileIcon, bg } = getFileVisual(ext);
+
+                        const isViewable = canPreviewInBrowser(ext);
+
+                        return (
+                          <li
+                            key={url}
+                            className="flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-muted/30"
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              {/* Kotak icon ala Google Drive */}
+                              <div
+                                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${bg}`}
+                              >
+                                <FileIcon className="h-4.5 w-4.5" />
+                              </div>
+
+                              <div className="min-w-0">
+                                <p className="truncate font-medium text-foreground text-xs sm:text-sm">
+                                  {displayName}
+                                </p>
+                                <p className="font-medium text-[11px] text-muted-foreground tracking-wide">
+                                  {ext}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-2">
+                              {isViewable && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  nativeButton={false}
+                                  render={
+                                    <a
+                                      href={url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                    >
+                                      <LuExternalLink className="mr-1.5 h-3.5 w-3.5" />
+                                      Lihat
+                                    </a>
+                                  }
+                                />
+                              )}
+
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                nativeButton={false}
+                                render={
+                                  <a
+                                    href={url}
+                                    download={displayName}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                  >
+                                    <LuDownload className="mr-1.5 h-3.5 w-3.5" />
+                                    Unduh
+                                  </a>
+                                }
+                              />
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   ) : (
                     <p className="text-muted-foreground text-xs">
                       Tidak ada lampiran bukti.
