@@ -36,6 +36,7 @@ WORKDIR /app
 
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
+RUN mkdir -p /app/public
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
