@@ -39,24 +39,29 @@ COPY . .
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
-ENV SKIP_ENV_VALIDATION=1
-ENV LOG_LEVEL="info"
-ENV DATABASE_URL="postgresql://user:pass@localhost:5432/db"
-ENV BETTER_AUTH_SECRET="dummy-build-secret-minimal-32-karakter-panjangnya"
-ENV BETTER_AUTH_URL="http://localhost:3000"
 
-# Generate ulang Prisma Client setelah source code lengkap di-copy
-RUN DATABASE_URL="postgresql://user:pass@localhost:5432/db" npx prisma generate
-
-RUN if [ -f package-lock.json ]; then \
-    npm run build; \
-  elif [ -f yarn.lock ]; then \
-    corepack enable yarn && yarn build; \
-  elif [ -f pnpm-lock.yaml ]; then \
-    corepack enable pnpm && pnpm build; \
-  else \
-    echo "No lockfile found." && exit 1; \
-  fi
+RUN SKIP_ENV_VALIDATION=1 \
+    LOG_LEVEL="info" \
+    USE_MOCK_AI="false" \
+    TELEGRAM_BOT_MODE="webhook" \
+    BETTER_AUTH_URL="http://localhost:3000" \
+    AI_API_URL="http://localhost:8000" \
+    TELEGRAM_WEBHOOK_URL="https://example.com/api/telegram/webhook" \
+    GOOGLE_CLIENT_ID="dummy-google-client-id" \
+    GOOGLE_CLIENT_SECRET="dummy-google-client-secret" \
+    BETTER_AUTH_SECRET="dummy-build-secret-minimal-32-karakter-panjangnya" \
+    DATABASE_URL="postgresql://user:pass@localhost:5432/db" \
+    TELEGRAM_BOT_TOKEN="123456789:AABBCCDDEEFFaabbccddeeff-dummy" \
+    TELEGRAM_WEBHOOK_SECRET="dummy-webhook-secret" \
+    AI_API_KEY="dummy-ai-api-key" \
+    NEXT_PUBLIC_TELEGRAM_BOT_URL="https://t.me/dummy_bot" \
+    S3_BUCKET_NAME="dummy-bucket" \
+    S3_REGION="us-west-000" \
+    S3_PUBLIC_URL="https://s3.us-west-000.backblazeb2.com/dummy-bucket" \
+    S3_ENDPOINT="https://s3.us-west-000.backblazeb2.com" \
+    S3_ACCESS_KEY_ID="dummy-access-key" \
+    S3_SECRET_ACCESS_KEY="dummy-secret-key" \
+    npm run build
 
 # ============================================
 # Stage 3: Run Next.js application
