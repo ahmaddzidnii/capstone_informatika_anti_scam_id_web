@@ -1,25 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import {
   LuChevronLeft,
   LuChevronRight,
-  LuImage,
+  LuCircleAlert,
+  LuDatabase,
+  LuFileText,
+  LuRotateCcw,
   LuSearch,
-  LuShieldAlert,
 } from "react-icons/lu";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -27,6 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -35,191 +33,222 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Textarea } from "@/components/ui/textarea";
-import { toast } from "@/components/ui/toast";
+import { DatasetExportDialog } from "@/features/admin/components/dataset-export-dialog";
+import {
+  type ReportListSummary,
+  ReportModerationDialog,
+} from "@/features/admin/components/report-moderation-dialog";
+import {
+  formatConfidencePercent,
+  formatDateTimeId,
+  PLATFORM_LABEL,
+  PREDICTION_LABEL_META,
+  type PredictionLabelValue,
+  REPORT_STATUS_META,
+  REPORT_STATUS_OPTIONS,
+  type ReportPlatformValue,
+  type ReportStatusValue,
+  SCAM_MODUS_LABEL,
+  SCAM_MODUS_OPTIONS,
+  type ScamModusValue,
+} from "@/features/admin/constants";
+import { useTRPC } from "@/trpc/client";
 
-type ReportStatus =
-  | "Menunggu Verifikasi"
-  | "Sedang Ditinjau"
-  | "Terverifikasi sebagai penipuan"
-  | "Tidak cukup bukti"
-  | "Ditolak";
+const PAGE_SIZE = 10;
 
-interface ReportItem {
-  id: string;
-  sender: string;
-  snippet: string;
-  fullMessage: string;
-  date: string;
-  platform: string;
-  category: string;
-  chronology: string;
-  aiPrediction: string;
-  aiConfidence: number;
-  status: ReportStatus;
-}
-
-const INITIAL_REPORTS: ReportItem[] = [
-  {
-    id: "1024",
-    sender: "Zahra (Login)",
-    snippet: "Selamat! Anda memenangkan...",
-    fullMessage:
-      "Selamat! Nomor Anda terpilih mendapatkan undian Rp 50.000.000 dari program apresiasi pelanggan.\nHubungi wa.me/6281234567890 untuk klaim hadiah sebelum pukul 17.00 WIB.",
-    date: "18 Okt 2026",
-    platform: "WhatsApp",
-    category: "Undian / Hadiah",
-    chronology:
-      "Diterima lewat WhatsApp dari nomor tidak dikenal, diminta transfer biaya admin Rp 250.000 terlebih dahulu agar dana dicairkan.",
-    aiPrediction: "Indikasi Penipuan",
-    aiConfidence: 92,
-    status: "Menunggu Verifikasi",
-  },
-  {
-    id: "1023",
-    sender: "Guest #892",
-    snippet: "Kaka mohon transfer...",
-    fullMessage:
-      "Kaka mohon transfer dulu ke rekening BCA 8291039481 a.n. Budi Santoso sejumlah Rp 1.500.000, nanti sore langsung saya ganti karena m-banking saya sedang limit.",
-    date: "17 Okt 2026",
-    platform: "WhatsApp",
-    category: "Penyamaran Kerabat",
-    chronology:
-      "Mengaku sebagai sepupu yang ganti nomor baru dan meminjam uang mendesak.",
-    aiPrediction: "Indikasi Penipuan",
-    aiConfidence: 88,
-    status: "Sedang Ditinjau",
-  },
-  {
-    id: "1022",
-    sender: "Guest #892",
-    snippet: "Akun Anda akan diblokir...",
-    fullMessage:
-      "PERINGATAN: Akun mobile banking Anda akan diblokir permanen dalam 24 jam karena pembaruan sistem. Segera verifikasi data Anda di tautan http://verif-akun-id.xyz",
-    date: "17 Okt 2026",
-    platform: "SMS",
-    category: "Phishing / Tautan Palsu",
-    chronology:
-      "Masuk melalui SMS banking dengan nama pengirim menyerupai bank resmi.",
-    aiPrediction: "Indikasi Penipuan",
-    aiConfidence: 96,
-    status: "Ditolak",
-  },
+const STATUS_FILTER_ITEMS = [
+  { value: "semua", label: "Semua Status" },
+  ...REPORT_STATUS_OPTIONS,
 ];
 
-function getStatusBadgeVariant(status: ReportStatus) {
-  switch (status) {
-    case "Terverifikasi sebagai penipuan":
-      return "destructive";
-    case "Sedang Ditinjau":
-      return "secondary";
-    case "Ditolak":
-    case "Tidak cukup bukti":
-      return "outline";
-    default:
-      return "default";
-  }
-}
+const MODUS_FILTER_ITEMS = [
+  { value: "semua", label: "Semua Modus" },
+  ...SCAM_MODUS_OPTIONS,
+];
 
-export default function ModerasiLaporanPage() {
-  const [reports, setReports] = useState<ReportItem[]>(INITIAL_REPORTS);
-  const [searchQuery, setSearchQuery] = useState("");
+function ModerasiLaporanContent() {
+  const trpc = useTRPC();
+  const searchParams = useSearchParams();
+  const initialQuery = searchParams.get("q") ?? "";
+
+  const [searchInput, setSearchInput] = useState(initialQuery);
+  const [debouncedSearch, setDebouncedSearch] = useState(initialQuery);
   const [statusFilter, setStatusFilter] = useState<string>("semua");
+  const [modusFilter, setModusFilter] = useState<string>("semua");
   const [currentPage, setCurrentPage] = useState(1);
 
-  // State Modal Detail
-  const [selectedReport, setSelectedReport] = useState<ReportItem | null>(null);
-  const [draftStatus, setDraftStatus] = useState<ReportStatus>(
-    "Menunggu Verifikasi",
+  const [selectedReport, setSelectedReport] =
+    useState<ReportListSummary | null>(null);
+  const [isExportOpen, setIsExportOpen] = useState(false);
+
+  useEffect(() => {
+    setSearchInput(initialQuery);
+    setDebouncedSearch(initialQuery);
+    setCurrentPage(1);
+  }, [initialQuery]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (searchInput !== debouncedSearch) {
+        setDebouncedSearch(searchInput);
+        setCurrentPage(1);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput, debouncedSearch]);
+
+  const listQuery = useQuery(
+    trpc.admin.listReports.queryOptions({
+      page: currentPage,
+      pageSize: PAGE_SIZE,
+      ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
+      ...(statusFilter !== "semua"
+        ? { status: statusFilter as ReportStatusValue }
+        : {}),
+      ...(modusFilter !== "semua"
+        ? { suspectedModus: modusFilter as ScamModusValue }
+        : {}),
+    }),
   );
 
-  const filteredReports = reports.filter((item) => {
-    const matchesSearch =
-      item.sender.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.snippet.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.id.includes(searchQuery);
+  const data = listQuery.data;
+  const isLoading = listQuery.isLoading;
+  const isError = listQuery.isError;
 
-    const matchesStatus =
-      statusFilter === "semua" || item.status === statusFilter;
+  const isFiltered =
+    debouncedSearch !== "" ||
+    statusFilter !== "semua" ||
+    modusFilter !== "semua";
 
-    return matchesSearch && matchesStatus;
-  });
-
-  const handleOpenDetail = (report: ReportItem) => {
-    setSelectedReport(report);
-    setDraftStatus(report.status);
-  };
-
-  const handleSaveStatus = () => {
-    if (!selectedReport) return;
-
-    setReports((prev) =>
-      prev.map((item) =>
-        item.id === selectedReport.id ? { ...item, status: draftStatus } : item,
-      ),
-    );
-
-    toast.add({
-      type: "success",
-      title: `Status laporan #${selectedReport.id} diperbarui`,
-    });
-
-    setSelectedReport(null);
-  };
+  function handleResetFilters() {
+    setSearchInput("");
+    setDebouncedSearch("");
+    setStatusFilter("semua");
+    setModusFilter("semua");
+    setCurrentPage(1);
+  }
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      {/* Header Judul */}
-      <div className="space-y-1">
-        <h1 className="font-bold text-2xl tracking-tight sm:text-3xl">
-          Moderasi Laporan Masuk
-        </h1>
-        <p className="text-muted-foreground text-sm">
-          Daftar laporan pesan/dokumen yang dikirim pengguna untuk ditinjau.
-        </p>
+      {/* Header Judul + Tombol Ekspor Dataset */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <h1 className="font-bold text-2xl tracking-tight sm:text-3xl">
+            Moderasi Laporan Masuk
+          </h1>
+          <p className="text-muted-foreground text-sm">
+            Verifikasi laporan masyarakat sebelum digunakan sebagai statistik
+            resmi maupun pembaruan dataset AI.
+          </p>
+        </div>
+
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => setIsExportOpen(true)}
+          className="gap-2 self-start sm:self-auto"
+        >
+          <LuDatabase className="h-4 w-4 text-primary" />
+          Ekspor Dataset AI
+        </Button>
       </div>
 
+      {isError && (
+        <Alert variant="destructive">
+          <LuCircleAlert className="h-4 w-4" />
+          <AlertTitle>Gagal memuat antrean laporan</AlertTitle>
+          <AlertDescription className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <span>
+              {listQuery.error?.message ??
+                "Terjadi kesalahan saat mengambil daftar laporan."}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void listQuery.refetch()}
+            >
+              Muat Ulang
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+
       {/* Filter Bar */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative flex-1 sm:max-w-xs">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="relative flex-1 sm:min-w-[240px] sm:max-w-xs">
           <LuSearch className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari laporan..."
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Cari isi pesan laporan..."
             className="pl-9"
           />
         </div>
 
         <Select
+          items={STATUS_FILTER_ITEMS}
           value={statusFilter}
           onValueChange={(val) => {
-            if (val) setStatusFilter(val);
+            if (val) {
+              setStatusFilter(val);
+              setCurrentPage(1);
+            }
           }}
         >
-          <SelectTrigger className="w-full sm:w-[240px]">
+          <SelectTrigger className="w-full sm:w-[220px]">
             <SelectValue placeholder="Filter Status" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="semua">Semua Status</SelectItem>
-            <SelectItem value="Menunggu Verifikasi">
-              Menunggu Verifikasi
-            </SelectItem>
-            <SelectItem value="Sedang Ditinjau">Sedang Ditinjau</SelectItem>
-            <SelectItem value="Terverifikasi sebagai penipuan">
-              Terverifikasi sebagai penipuan
-            </SelectItem>
-            <SelectItem value="Tidak cukup bukti">Tidak cukup bukti</SelectItem>
-            <SelectItem value="Ditolak">Ditolak</SelectItem>
+            {STATUS_FILTER_ITEMS.map((opt) => (
+              <SelectItem key={opt.value} value={opt.value}>
+                {opt.label}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
+
+        <Select
+          items={MODUS_FILTER_ITEMS}
+          value={modusFilter}
+          onValueChange={(val) => {
+            if (val) {
+              setModusFilter(val);
+              setCurrentPage(1);
+            }
+          }}
+        >
+          <SelectTrigger className="w-full sm:w-[220px]">
+            <SelectValue placeholder="Filter Modus" />
+          </SelectTrigger>
+          <SelectContent>
+            {MODUS_FILTER_ITEMS.map((opt) => (
+              <SelectItem key={opt.value} value={opt.value}>
+                {opt.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        {isFiltered && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={handleResetFilters}
+            className="gap-1.5 text-muted-foreground hover:text-foreground"
+          >
+            <LuRotateCcw className="h-3.5 w-3.5" />
+            Reset
+          </Button>
+        )}
       </div>
 
       {/* Tabel Laporan Masuk */}
       <Card>
-        <CardHeader className="pb-3">
+        <CardHeader className="flex flex-row items-center justify-between pb-3">
           <CardTitle className="font-semibold text-base">
-            Tabel Laporan Masuk
+            Antrean Laporan ({data?.total ?? 0})
           </CardTitle>
         </CardHeader>
 
@@ -228,253 +257,227 @@ export default function ModerasiLaporanPage() {
             <Table>
               <TableHeader>
                 <TableRow className="bg-muted/40">
-                  <TableHead className="w-14">No</TableHead>
-                  <TableHead>
-                    <div>Pengirim</div>
-                    <div className="font-normal text-[11px] text-muted-foreground">
-                      Guest / ID Pengguna
-                    </div>
-                  </TableHead>
+                  <TableHead>Pelapor</TableHead>
+                  <TableHead>Platform &amp; Modus</TableHead>
                   <TableHead>Cuplikan Pesan</TableHead>
+                  <TableHead>Prediksi Awal AI</TableHead>
                   <TableHead className="whitespace-nowrap">Tanggal</TableHead>
-                  <TableHead>Status</TableHead>
+                  <TableHead>Status Moderasi</TableHead>
                   <TableHead className="text-right">Aksi</TableHead>
                 </TableRow>
               </TableHeader>
 
               <TableBody>
-                {filteredReports.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={6}
-                      className="h-24 text-center text-muted-foreground text-sm"
-                    >
-                      Tidak ada laporan yang sesuai dengan filter.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredReports.map((item, index) => (
-                    <TableRow key={item.id}>
-                      <TableCell className="font-medium">{index + 1}</TableCell>
-                      <TableCell className="whitespace-nowrap font-medium">
-                        {item.sender}
-                      </TableCell>
-                      <TableCell className="max-w-[240px] truncate text-muted-foreground">
-                        {item.snippet}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-muted-foreground">
-                        {item.date}
+                {isLoading ? (
+                  Array.from({ length: 5 }).map((_, idx) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: static skeleton rows
+                    <TableRow key={idx}>
+                      <TableCell>
+                        <Skeleton className="h-4 w-28" />
                       </TableCell>
                       <TableCell>
-                        <Badge
-                          variant={getStatusBadgeVariant(item.status)}
-                          className="whitespace-nowrap"
-                        >
-                          {item.status}
-                        </Badge>
+                        <Skeleton className="h-4 w-32" />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className="h-4 w-48" />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className="h-5 w-24 rounded-full" />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className="h-4 w-24" />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className="h-5 w-32 rounded-full" />
                       </TableCell>
                       <TableCell className="text-right">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleOpenDetail(item)}
-                        >
-                          Tinjau Detail
-                        </Button>
+                        <Skeleton className="ml-auto h-8 w-24" />
                       </TableCell>
                     </TableRow>
                   ))
+                ) : !data || data.items.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={7}
+                      className="h-28 text-center text-muted-foreground text-sm"
+                    >
+                      Tidak ada laporan yang sesuai dengan filter saat ini.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  data.items.map((item) => {
+                    const statusMeta =
+                      REPORT_STATUS_META[item.status as ReportStatusValue];
+                    const predMeta = item.check
+                      ? PREDICTION_LABEL_META[
+                          item.check.predictionLabel as PredictionLabelValue
+                        ]
+                      : null;
+
+                    return (
+                      <TableRow key={item.id}>
+                        <TableCell className="whitespace-nowrap">
+                          <div className="font-medium text-sm">
+                            {item.reporter?.name ?? "Guest / Anonim"}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {item.reporter?.email ?? `#${item.id.slice(0, 8)}`}
+                          </div>
+                        </TableCell>
+
+                        <TableCell className="whitespace-nowrap">
+                          <div className="font-medium text-xs">
+                            {PLATFORM_LABEL[
+                              item.platform as ReportPlatformValue
+                            ] ?? item.platform}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {SCAM_MODUS_LABEL[
+                              item.suspectedModus as ScamModusValue
+                            ] ?? item.suspectedModus}
+                          </div>
+                        </TableCell>
+
+                        <TableCell className="max-w-[240px]">
+                          <p className="truncate text-muted-foreground text-sm">
+                            {item.content}
+                          </p>
+                          {item.document && (
+                            <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-primary">
+                              <LuFileText className="h-3 w-3" />
+                              {item.document.fileName}
+                            </span>
+                          )}
+                        </TableCell>
+
+                        <TableCell className="whitespace-nowrap">
+                          {item.check && predMeta ? (
+                            <Badge
+                              variant="outline"
+                              className={predMeta.badgeClass}
+                            >
+                              {predMeta.shortLabel} (
+                              {formatConfidencePercent(
+                                item.check.confidenceScore,
+                                item.check.predictionLabel,
+                              )}
+                              %)
+                            </Badge>
+                          ) : (
+                            <span className="text-muted-foreground text-xs">
+                              Manual / Tanpa AI
+                            </span>
+                          )}
+                        </TableCell>
+
+                        <TableCell className="whitespace-nowrap text-muted-foreground text-xs">
+                          {formatDateTimeId(item.createdAt)}
+                        </TableCell>
+
+                        <TableCell className="whitespace-nowrap">
+                          <Badge
+                            variant={statusMeta?.variant ?? "outline"}
+                            className={statusMeta?.badgeClass}
+                          >
+                            {statusMeta?.label ?? item.status}
+                          </Badge>
+                        </TableCell>
+
+                        <TableCell className="text-right">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              setSelectedReport(item as ReportListSummary)
+                            }
+                          >
+                            Tinjau Detail
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
                 )}
               </TableBody>
             </Table>
           </div>
 
           {/* Pagination */}
-          <div className="flex items-center justify-center gap-1.5 pt-2">
-            <Button
-              variant="outline"
-              size="icon"
-              className="h-8 w-8"
-              disabled={currentPage === 1}
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              aria-label="Halaman sebelumnya"
-            >
-              <LuChevronLeft className="h-4 w-4" />
-            </Button>
+          {data && data.totalPages > 1 && (
+            <div className="flex flex-col items-center justify-between gap-3 pt-2 sm:flex-row">
+              <p className="text-muted-foreground text-xs">
+                Halaman {data.page} dari {data.totalPages} ({data.total} total
+                laporan)
+              </p>
 
-            {[1, 2, 3].map((page) => (
-              <Button
-                key={page}
-                variant={currentPage === page ? "default" : "outline"}
-                size="sm"
-                className="h-8 w-8 p-0 text-xs"
-                onClick={() => setCurrentPage(page)}
-              >
-                {page}
-              </Button>
-            ))}
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="h-8 w-8"
+                  disabled={data.page <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  aria-label="Halaman sebelumnya"
+                >
+                  <LuChevronLeft className="h-4 w-4" />
+                </Button>
 
-            <Button
-              variant="outline"
-              size="icon"
-              className="h-8 w-8"
-              disabled={currentPage === 3}
-              onClick={() => setCurrentPage((p) => Math.min(3, p + 1))}
-              aria-label="Halaman berikutnya"
-            >
-              <LuChevronRight className="h-4 w-4" />
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* STATE 2: MODAL DETAIL & MODERASI */}
-      <Dialog
-        open={Boolean(selectedReport)}
-        onOpenChange={(open) => {
-          if (!open) setSelectedReport(null);
-        }}
-      >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-          <DialogHeader>
-            <DialogTitle className="font-bold text-xl">
-              Detail Laporan #{selectedReport?.id}
-            </DialogTitle>
-            <DialogDescription className="sr-only">
-              Detail informasi laporan pengguna dan perubahan status moderasi
-            </DialogDescription>
-          </DialogHeader>
-
-          {selectedReport && (
-            <div className="grid grid-cols-1 gap-6 pt-2 md:grid-cols-12">
-              {/* Kolom Kiri: Informasi Laporan */}
-              <div className="space-y-4 md:col-span-7">
-                <div className="space-y-1.5">
-                  <h3 className="font-semibold text-foreground text-sm">
-                    Informasi Laporan
-                  </h3>
-                  <dl className="grid grid-cols-[120px_1fr] gap-y-1 text-xs sm:text-sm">
-                    <dt className="text-muted-foreground">Pengirim:</dt>
-                    <dd className="font-medium">{selectedReport.sender}</dd>
-
-                    <dt className="text-muted-foreground">Tanggal:</dt>
-                    <dd className="font-medium">{selectedReport.date}</dd>
-
-                    <dt className="text-muted-foreground">Platform:</dt>
-                    <dd className="font-medium">{selectedReport.platform}</dd>
-
-                    <dt className="text-muted-foreground">Kategori Dugaan:</dt>
-                    <dd className="font-medium">{selectedReport.category}</dd>
-                  </dl>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="font-semibold text-xs">Isi Pesan</Label>
-                  <Textarea
-                    readOnly
-                    value={selectedReport.fullMessage}
-                    className="min-h-[95px] resize-none bg-muted/40 text-xs leading-relaxed sm:text-sm"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="font-semibold text-xs">Kronologi</Label>
-                  <Textarea
-                    readOnly
-                    value={selectedReport.chronology}
-                    className="min-h-[75px] resize-none bg-muted/40 text-xs leading-relaxed sm:text-sm"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="font-semibold text-xs">
-                    Bukti Pendukung
-                  </Label>
-                  <div className="flex h-32 w-full flex-col items-center justify-center rounded-lg border border-dashed bg-muted/30 p-4 text-center">
-                    <LuImage className="mb-1.5 h-5 w-5 text-muted-foreground" />
-                    <span className="font-medium text-muted-foreground text-xs">
-                      [Gambar Bukti Tangkapan Layar]
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Kolom Kanan: Status & Aksi Admin */}
-              <div className="flex flex-col justify-between space-y-6 rounded-xl border bg-muted/20 p-4 md:col-span-5">
-                <div className="space-y-4">
-                  <h3 className="font-semibold text-foreground text-sm">
-                    Status &amp; Aksi Admin
-                  </h3>
-
-                  {/* Prediksi Awal AI */}
-                  <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs">
-                    <LuShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-                    <div>
-                      <span className="font-medium text-foreground">
-                        Prediksi Awal AI:{" "}
-                      </span>
-                      <span className="font-bold text-destructive">
-                        {selectedReport.aiPrediction} (
-                        {selectedReport.aiConfidence}%)
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Dropdown Ubah Status */}
-                  <div className="space-y-2">
-                    <Label htmlFor="admin-status-select" className="text-xs">
-                      Ubah Status Laporan{" "}
-                      <span className="text-destructive">*</span>
-                    </Label>
-                    <Select
-                      value={draftStatus}
-                      onValueChange={(val) => {
-                        if (val) setDraftStatus(val as ReportStatus);
-                      }}
-                    >
-                      <SelectTrigger
-                        id="admin-status-select"
-                        className="w-full bg-background"
-                      >
-                        <SelectValue placeholder="Pilih status baru" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="Menunggu Verifikasi">
-                          Menunggu Verifikasi
-                        </SelectItem>
-                        <SelectItem value="Terverifikasi sebagai penipuan">
-                          Terverifikasi sebagai penipuan
-                        </SelectItem>
-                        <SelectItem value="Sedang Ditinjau">
-                          Sedang Ditinjau
-                        </SelectItem>
-                        <SelectItem value="Tidak cukup bukti">
-                          Tidak cukup bukti
-                        </SelectItem>
-                        <SelectItem value="Ditolak">Ditolak</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                {/* Action Buttons */}
-                <div className="flex flex-col-reverse gap-2 pt-4 sm:flex-row sm:justify-end">
+                {Array.from(
+                  { length: data.totalPages },
+                  (_, idx) => idx + 1,
+                ).map((pageNum) => (
                   <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setSelectedReport(null)}
+                    key={pageNum}
+                    variant={data.page === pageNum ? "default" : "outline"}
+                    size="sm"
+                    className="h-8 w-8 p-0 text-xs"
+                    onClick={() => setCurrentPage(pageNum)}
                   >
-                    Batal
+                    {pageNum}
                   </Button>
-                  <Button type="button" onClick={handleSaveStatus}>
-                    Simpan Status Baru
-                  </Button>
-                </div>
+                ))}
+
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="h-8 w-8"
+                  disabled={data.page >= data.totalPages}
+                  onClick={() =>
+                    setCurrentPage((p) => Math.min(data.totalPages, p + 1))
+                  }
+                  aria-label="Halaman berikutnya"
+                >
+                  <LuChevronRight className="h-4 w-4" />
+                </Button>
               </div>
             </div>
           )}
-        </DialogContent>
-      </Dialog>
+        </CardContent>
+      </Card>
+
+      {/* Modal Detail & Moderasi */}
+      <ReportModerationDialog
+        report={selectedReport}
+        onClose={() => setSelectedReport(null)}
+      />
+
+      {/* Modal Ekspor Dataset Bersih AI */}
+      <DatasetExportDialog open={isExportOpen} onOpenChange={setIsExportOpen} />
     </div>
+  );
+}
+
+export default function ModerasiLaporanPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-6xl space-y-4">
+          <Skeleton className="h-10 w-64" />
+          <Skeleton className="h-96 w-full rounded-xl" />
+        </div>
+      }
+    >
+      <ModerasiLaporanContent />
+    </Suspense>
   );
 }

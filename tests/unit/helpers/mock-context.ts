@@ -11,6 +11,7 @@ export function createMockPrisma() {
       findFirst: vi.fn(),
       findMany: vi.fn(),
       update: vi.fn(),
+      count: vi.fn(),
       groupBy: vi.fn(),
     },
     document: {
@@ -29,7 +30,19 @@ export function createMockPrisma() {
     },
     botInteraction: {
       create: vi.fn(),
+      count: vi.fn(),
+      groupBy: vi.fn(),
     },
+    user: {
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      update: vi.fn(),
+      count: vi.fn(),
+    },
+    session: {
+      deleteMany: vi.fn(),
+    },
+    $queryRaw: vi.fn(),
     $transaction: vi.fn(async (arg: unknown) => {
       if (Array.isArray(arg)) {
         return Promise.all(arg);
