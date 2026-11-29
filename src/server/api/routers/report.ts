@@ -167,9 +167,24 @@ export const reportRouter = createTRPCRouter({
         });
       }
 
-      const signedEvidenceUrl = report.evidenceUrl
-        ? await getEvidenceSignedUrl(report.evidenceUrl)
-        : null;
+      let signedEvidenceUrl: string | null = null;
+      if (report.evidenceUrl) {
+        if (
+          report.evidenceUrl.startsWith("http://") ||
+          report.evidenceUrl.startsWith("https://")
+        ) {
+          signedEvidenceUrl = report.evidenceUrl;
+        } else {
+          try {
+            signedEvidenceUrl = await getEvidenceSignedUrl(report.evidenceUrl);
+          } catch (error) {
+            ctx.logger.warn(
+              { err: error, reportId: report.id },
+              "Failed to generate signed URL for report evidence",
+            );
+          }
+        }
+      }
 
       return {
         ...report,

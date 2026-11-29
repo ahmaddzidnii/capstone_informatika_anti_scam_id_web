@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { env } from "@/env";
 import { getEvidenceSignedUrl } from "@/lib/s3";
 import { adminProcedure, createTRPCRouter } from "@/trpc/init";
 import { ScamModusEnum } from "./report";
@@ -11,6 +12,44 @@ export const ReportStatusEnum = z.enum([
   "INSUFFICIENT_EVIDENCE",
   "REJECTED",
 ]);
+
+export const InputSourceEnum = z.enum([
+  "WEB_TEXT",
+  "WEB_DOCUMENT",
+  "TELEGRAM_BOT",
+]);
+
+export const PredictionLabelEnum = z.enum(["SCAM", "NORMAL", "UNCERTAIN"]);
+
+async function resolveEvidenceUrl(
+  keyOrUrl: string | null,
+  logger: { warn: (obj: unknown, msg: string) => void },
+): Promise<string | null> {
+  if (!keyOrUrl) return null;
+  if (keyOrUrl.startsWith("http://") || keyOrUrl.startsWith("https://")) {
+    return keyOrUrl;
+  }
+
+  try {
+    return await getEvidenceSignedUrl(keyOrUrl);
+  } catch (error) {
+    logger.warn(
+      { err: error, key: keyOrUrl },
+      "Failed to generate signed URL for evidence",
+    );
+    return null;
+  }
+}
+
+function getIsoWeekStart(date: Date): string {
+  const copy = new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()),
+  );
+  const day = copy.getUTCDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  copy.setUTCDate(copy.getUTCDate() + diff);
+  return copy.toISOString().slice(0, 10);
+}
 
 export const adminRouter = createTRPCRouter({
   // Antrean laporan masuk untuk moderasi admin
@@ -71,9 +110,7 @@ export const adminRouter = createTRPCRouter({
       const items = await Promise.all(
         rawItems.map(async (item) => ({
           ...item,
-          evidenceUrl: item.evidenceUrl
-            ? await getEvidenceSignedUrl(item.evidenceUrl)
-            : null,
+          evidenceUrl: await resolveEvidenceUrl(item.evidenceUrl, ctx.logger),
         })),
       );
 
@@ -194,7 +231,7 @@ export const adminRouter = createTRPCRouter({
             _count: { _all: true },
             orderBy: { suspectedModus: "asc" },
           }),
-          // Kelompok 4: Data grafik tren harian
+          // Kelompok 4: Data grafik tren harian & mingguan
           ctx.prisma.check.findMany({
             where: { deletedAt: null, createdAt: { gte: sinceDate } },
             select: { createdAt: true, predictionLabel: true },
@@ -206,6 +243,11 @@ export const adminRouter = createTRPCRouter({
         string,
         { date: string; total: number; scam: number }
       >();
+      const weeklyMap = new Map<
+        string,
+        { week: string; total: number; scam: number }
+      >();
+
       for (const item of recentChecks) {
         const dateKey = item.createdAt.toISOString().slice(0, 10);
         const current = trendMap.get(dateKey) ?? {
@@ -216,6 +258,16 @@ export const adminRouter = createTRPCRouter({
         current.total += 1;
         if (item.predictionLabel === "SCAM") current.scam += 1;
         trendMap.set(dateKey, current);
+
+        const weekKey = getIsoWeekStart(item.createdAt);
+        const currentWeek = weeklyMap.get(weekKey) ?? {
+          week: weekKey,
+          total: 0,
+          scam: 0,
+        };
+        currentWeek.total += 1;
+        if (item.predictionLabel === "SCAM") currentWeek.scam += 1;
+        weeklyMap.set(weekKey, currentWeek);
       }
 
       return {
@@ -232,6 +284,476 @@ export const adminRouter = createTRPCRouter({
           count: g._count._all,
         })),
         dailyTrend: Array.from(trendMap.values()),
+        weeklyTrend: Array.from(weeklyMap.values()),
+        historyDaysCount: trendMap.size,
       };
+    }),
+
+  // Monitoring Sistem: metrik latensi, kanal input, versi model, dan aktivitas bot
+  getSystemMonitoring: adminProcedure
+    .input(
+      z.object({
+        days: z.number().min(1).max(90).default(14),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const sinceDate = new Date();
+      sinceDate.setDate(sinceDate.getDate() - input.days);
+
+      const [
+        sourceGroups,
+        modelGroups,
+        latencyRows,
+        botCommandGroups,
+        totalBotInteractions,
+      ] = await Promise.all([
+        ctx.prisma.check.groupBy({
+          by: ["inputSource"],
+          where: { deletedAt: null },
+          _count: { _all: true },
+          orderBy: { inputSource: "asc" },
+        }),
+        ctx.prisma.check.groupBy({
+          by: ["modelVersion"],
+          where: { deletedAt: null },
+          _count: { _all: true },
+          orderBy: { modelVersion: "asc" },
+        }),
+        ctx.prisma.check.findMany({
+          where: {
+            deletedAt: null,
+            latencyMs: { not: null },
+            createdAt: { gte: sinceDate },
+          },
+          select: { latencyMs: true, inputSource: true, createdAt: true },
+          orderBy: { createdAt: "desc" },
+          take: 500,
+        }),
+        ctx.prisma.botInteraction.groupBy({
+          by: ["command"],
+          _count: { _all: true },
+          orderBy: { command: "asc" },
+        }),
+        ctx.prisma.botInteraction.count(),
+      ]);
+
+      const latencies = latencyRows
+        .map((row) => row.latencyMs)
+        .filter((val): val is number => typeof val === "number" && val >= 0)
+        .sort((a, b) => a - b);
+
+      const sampleCount = latencies.length;
+      const sum = latencies.reduce((acc, val) => acc + val, 0);
+      const avgMs = sampleCount > 0 ? Math.round(sum / sampleCount) : 0;
+      const p95Index =
+        sampleCount > 0
+          ? Math.min(sampleCount - 1, Math.floor(sampleCount * 0.95))
+          : 0;
+      const p95Ms = sampleCount > 0 ? (latencies[p95Index] ?? 0) : 0;
+      const minMs = sampleCount > 0 ? (latencies[0] ?? 0) : 0;
+      const maxMs = sampleCount > 0 ? (latencies[sampleCount - 1] ?? 0) : 0;
+
+      return {
+        latencySummary: {
+          sampleCount,
+          avgMs,
+          p95Ms,
+          minMs,
+          maxMs,
+        },
+        sourceStats: sourceGroups.map((g) => ({
+          inputSource: g.inputSource,
+          count: g._count._all,
+        })),
+        modelStats: modelGroups.map((g) => ({
+          modelVersion: g.modelVersion,
+          count: g._count._all,
+        })),
+        botCommandStats: botCommandGroups.map((g) => ({
+          command: g.command,
+          count: g._count._all,
+        })),
+        totalBotInteractions,
+        runtimeConfig: {
+          aiMode: (env.USE_MOCK_AI ? "MOCK" : "LIVE") as "MOCK" | "LIVE",
+          aiApiConfigured: Boolean(env.AI_API_URL),
+          telegramMode: env.TELEGRAM_BOT_MODE,
+          telegramWebhookSecretConfigured: Boolean(env.TELEGRAM_WEBHOOK_SECRET),
+          s3Configured: Boolean(
+            process.env.S3_BUCKET_NAME && process.env.S3_ACCESS_KEY_ID,
+          ),
+        },
+      };
+    }),
+
+  // Uji konektivitas langsung antar layanan (Database, AI API, Telegram, S3)
+  checkServiceHealth: adminProcedure.mutation(async ({ ctx }) => {
+    const dbStart = performance.now();
+    let dbStatus: "ok" | "error" = "ok";
+    let dbDetail = "Koneksi PostgreSQL aktif";
+
+    try {
+      await ctx.prisma.check.count();
+    } catch (error) {
+      dbStatus = "error";
+      dbDetail =
+        error instanceof Error ? error.message : "Gagal terhubung ke database";
+    }
+    const dbLatencyMs = Math.round(performance.now() - dbStart);
+
+    let aiStatus: "ok" | "mock" | "degraded" = env.USE_MOCK_AI
+      ? "mock"
+      : "degraded";
+    let aiLatencyMs = 0;
+    let aiDetail = env.USE_MOCK_AI
+      ? "Mode Mock AI aktif (USE_MOCK_AI=true)"
+      : "AI_API_URL belum dikonfigurasi";
+
+    if (!env.USE_MOCK_AI && env.AI_API_URL) {
+      const aiStart = performance.now();
+      try {
+        const res = await fetch(`${env.AI_API_URL}/openapi.json`, {
+          headers: env.AI_API_KEY ? { "X-API-Key": env.AI_API_KEY } : undefined,
+          signal: AbortSignal.timeout(3000),
+        });
+        aiLatencyMs = Math.round(performance.now() - aiStart);
+        if (res.ok) {
+          aiStatus = "ok";
+          aiDetail = `FastAPI merespons HTTP ${res.status}`;
+        } else {
+          aiStatus = "degraded";
+          aiDetail = `FastAPI mengembalikan HTTP ${res.status}`;
+        }
+      } catch (error) {
+        aiLatencyMs = Math.round(performance.now() - aiStart);
+        aiStatus = "degraded";
+        aiDetail =
+          error instanceof Error
+            ? `Koneksi gagal: ${error.message}`
+            : "Layanan AI tidak dapat dijangkau";
+      }
+    }
+
+    const telegramStatus: "ok" | "degraded" = env.TELEGRAM_BOT_TOKEN
+      ? "ok"
+      : "degraded";
+    const telegramDetail =
+      env.TELEGRAM_BOT_MODE === "webhook"
+        ? `Mode Webhook · Secret ${env.TELEGRAM_WEBHOOK_SECRET ? "terpasang" : "belum diset"}`
+        : "Mode Long Polling aktif";
+
+    const s3Configured = Boolean(
+      process.env.S3_BUCKET_NAME &&
+        process.env.S3_ACCESS_KEY_ID &&
+        process.env.S3_SECRET_ACCESS_KEY,
+    );
+
+    return {
+      checkedAt: new Date(),
+      database: {
+        status: dbStatus,
+        latencyMs: dbLatencyMs,
+        detail: dbDetail,
+      },
+      aiService: {
+        status: aiStatus,
+        latencyMs: aiLatencyMs,
+        detail: aiDetail,
+      },
+      telegram: {
+        status: telegramStatus,
+        mode: env.TELEGRAM_BOT_MODE,
+        detail: telegramDetail,
+      },
+      storage: {
+        status: (s3Configured ? "ok" : "unconfigured") as "ok" | "unconfigured",
+        detail: s3Configured
+          ? `Bucket ${process.env.S3_BUCKET_NAME} terkonfigurasi`
+          : "Variabel S3 belum dikonfigurasi",
+      },
+    };
+  }),
+
+  // Daftar log pemeriksaan terbaru lintas Web & Bot Telegram
+  listChecks: adminProcedure
+    .input(
+      z.object({
+        search: z.string().optional(),
+        inputSource: InputSourceEnum.optional(),
+        predictionLabel: PredictionLabelEnum.optional(),
+        page: z.number().min(1).default(1),
+        pageSize: z.number().min(1).max(50).default(15),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const where = {
+        deletedAt: null,
+        ...(input.inputSource ? { inputSource: input.inputSource } : {}),
+        ...(input.predictionLabel
+          ? { predictionLabel: input.predictionLabel }
+          : {}),
+        ...(input.search
+          ? {
+              OR: [
+                {
+                  content: {
+                    contains: input.search,
+                    mode: "insensitive" as const,
+                  },
+                },
+                {
+                  document: {
+                    fileName: {
+                      contains: input.search,
+                      mode: "insensitive" as const,
+                    },
+                  },
+                },
+                {
+                  botInteraction: {
+                    telegramUsername: {
+                      contains: input.search,
+                      mode: "insensitive" as const,
+                    },
+                  },
+                },
+              ],
+            }
+          : {}),
+      };
+
+      const [total, items] = await ctx.prisma.$transaction([
+        ctx.prisma.check.count({ where }),
+        ctx.prisma.check.findMany({
+          where,
+          skip: (input.page - 1) * input.pageSize,
+          take: input.pageSize,
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            inputSource: true,
+            content: true,
+            predictionLabel: true,
+            confidenceScore: true,
+            modelVersion: true,
+            latencyMs: true,
+            createdAt: true,
+            user: {
+              select: { id: true, name: true, email: true },
+            },
+            document: {
+              select: { id: true, fileName: true },
+            },
+            report: {
+              select: { id: true, status: true },
+            },
+            botInteraction: {
+              select: { telegramUsername: true, command: true },
+            },
+          },
+        }),
+      ]);
+
+      return {
+        items,
+        total,
+        page: input.page,
+        totalPages: Math.max(1, Math.ceil(total / input.pageSize)),
+      };
+    }),
+
+  // Daftar pengguna & kontrol akses administrator
+  listUsers: adminProcedure
+    .input(
+      z.object({
+        search: z.string().optional(),
+        role: z.enum(["all", "admin", "user"]).default("all"),
+        status: z.enum(["all", "active", "banned"]).default("all"),
+        page: z.number().min(1).default(1),
+        pageSize: z.number().min(1).max(50).default(15),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const where = {
+        deletedAt: null,
+        ...(input.role !== "all" ? { role: input.role } : {}),
+        ...(input.status === "banned"
+          ? { banned: true }
+          : input.status === "active"
+            ? { OR: [{ banned: false }, { banned: null }] }
+            : {}),
+        ...(input.search
+          ? {
+              OR: [
+                {
+                  name: {
+                    contains: input.search,
+                    mode: "insensitive" as const,
+                  },
+                },
+                {
+                  email: {
+                    contains: input.search,
+                    mode: "insensitive" as const,
+                  },
+                },
+              ],
+            }
+          : {}),
+      };
+
+      const [total, items, totalUsers, totalAdmins, totalBanned] =
+        await Promise.all([
+          ctx.prisma.user.count({ where }),
+          ctx.prisma.user.findMany({
+            where,
+            skip: (input.page - 1) * input.pageSize,
+            take: input.pageSize,
+            orderBy: { createdAt: "desc" },
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              image: true,
+              role: true,
+              banned: true,
+              banReason: true,
+              createdAt: true,
+              _count: {
+                select: {
+                  checks: true,
+                  reports: true,
+                  reportReviews: true,
+                },
+              },
+            },
+          }),
+          ctx.prisma.user.count({ where: { deletedAt: null } }),
+          ctx.prisma.user.count({ where: { deletedAt: null, role: "admin" } }),
+          ctx.prisma.user.count({ where: { deletedAt: null, banned: true } }),
+        ]);
+
+      return {
+        items,
+        total,
+        page: input.page,
+        totalPages: Math.max(1, Math.ceil(total / input.pageSize)),
+        summary: {
+          totalUsers,
+          totalAdmins,
+          totalBanned,
+        },
+      };
+    }),
+
+  // Ubah role pengguna (user <-> admin)
+  updateUserRole: adminProcedure
+    .input(
+      z.object({
+        userId: z.string(),
+        role: z.enum(["user", "admin"]),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      if (ctx.session.user.id === input.userId && input.role !== "admin") {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Anda tidak dapat menurunkan role akun sendiri.",
+        });
+      }
+
+      const existing = await ctx.prisma.user.findFirst({
+        where: { id: input.userId, deletedAt: null },
+        select: { id: true, role: true },
+      });
+
+      if (!existing) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Pengguna tidak ditemukan.",
+        });
+      }
+
+      const updated = await ctx.prisma.user.update({
+        where: { id: input.userId },
+        data: { role: input.role },
+        select: { id: true, name: true, email: true, role: true },
+      });
+
+      ctx.logger.info(
+        {
+          targetUserId: input.userId,
+          actorId: ctx.session.user.id,
+          newRole: input.role,
+        },
+        "User role updated by admin",
+      );
+
+      return updated;
+    }),
+
+  // Batasi / aktifkan kembali akun pengguna dan cabut sesi aktif saat dibatasi
+  toggleUserBan: adminProcedure
+    .input(
+      z.object({
+        userId: z.string(),
+        banned: z.boolean(),
+        banReason: z.string().max(500).optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      if (ctx.session.user.id === input.userId) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Anda tidak dapat membatasi akun Anda sendiri.",
+        });
+      }
+
+      const existing = await ctx.prisma.user.findFirst({
+        where: { id: input.userId, deletedAt: null },
+        select: { id: true },
+      });
+
+      if (!existing) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Pengguna tidak ditemukan.",
+        });
+      }
+
+      const [updated] = await ctx.prisma.$transaction([
+        ctx.prisma.user.update({
+          where: { id: input.userId },
+          data: {
+            banned: input.banned,
+            banReason: input.banned ? input.banReason?.trim() || null : null,
+          },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            banned: true,
+            banReason: true,
+          },
+        }),
+        ...(input.banned
+          ? [
+              ctx.prisma.session.deleteMany({
+                where: { userId: input.userId },
+              }),
+            ]
+          : []),
+      ]);
+
+      ctx.logger.info(
+        {
+          targetUserId: input.userId,
+          actorId: ctx.session.user.id,
+          banned: input.banned,
+        },
+        "User ban status updated by admin",
+      );
+
+      return updated;
     }),
 });
