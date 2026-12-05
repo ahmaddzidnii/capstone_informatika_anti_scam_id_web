@@ -1,6 +1,8 @@
+/** biome-ignore-all lint/performance/noImgElement: ok */
+
 import Link from "next/link";
 import { FaTelegramPlane } from "react-icons/fa";
-import { LuArrowRight, LuArrowUpRight, LuImage } from "react-icons/lu";
+import { LuArrowRight, LuArrowUpRight } from "react-icons/lu";
 import { FaqSection } from "@/components/faq-section";
 import { LandingAnimator } from "@/components/landing-animator";
 import { Button } from "@/components/ui/button";
@@ -105,18 +107,8 @@ export default function Home() {
                 data-animate="collage-left"
                 className="overflow-hidden rounded-2xl border bg-card shadow-xl"
               >
-                <div className="flex aspect-[4/3] w-full flex-col items-center justify-center bg-muted/40 p-4 text-center">
-                  <LuImage className="mb-1.5 h-5 w-5 text-muted-foreground" />
-                  <span className="font-medium text-foreground text-xs">
-                    [Foto 1: Input Teks / WA]
-                  </span>
-                  <span className="mt-0.5 text-[11px] text-muted-foreground">
-                    Potongan UI input pesan
-                  </span>
-                </div>
-                <div className="flex items-center justify-between border-t bg-card px-4 py-2.5 font-medium text-xs">
-                  <span>Deteksi Pesan</span>
-                  <span className="text-primary">Teks &amp; Tautan</span>
+                <div className="flex aspect-[4/3] w-full flex-col items-center justify-center overflow-hidden rounded-2xl bg-muted/40">
+                  <img src="/buble-chat-ripper.jpg" alt="buble-chat-ripper" />
                 </div>
               </div>
             </div>
@@ -126,48 +118,28 @@ export default function Home() {
               data-animate="collage-center"
               className="relative w-full max-w-2xl overflow-hidden rounded-3xl border bg-card shadow-2xl"
             >
-              <div className="flex aspect-[16/10] w-full flex-col items-center justify-center bg-muted/30 p-8 text-center">
-                <LuImage className="mb-2 h-8 w-8 text-muted-foreground" />
-                <p className="font-semibold text-foreground text-sm">
-                  [Foto Utama Aplikasi — 1440 × 900 px]
-                </p>
-                <p className="mt-1 max-w-sm text-muted-foreground text-xs">
-                  Tangkapan layar halaman hasil pemeriksaan AntiScamID (skor
-                  keyakinan &amp; indikator).
-                </p>
-              </div>
-
-              <div className="absolute bottom-5 left-5 hidden rounded-full border bg-card/95 px-5 py-2.5 font-semibold text-sm shadow-md backdrop-blur-xs sm:block">
-                Hasil Analisis Instan
+              <div className="flex aspect-[16/10] w-full flex-col items-center justify-center bg-muted/30 text-center">
+                <img
+                  src="/img-hasil-search.png"
+                  alt="screenshot-hasil-deteksi-pesan"
+                />
               </div>
             </div>
 
             {/* Floating Right App Card */}
-            {/* <div
+            <div
               data-animate="collage-side"
               className="relative z-10 -ml-10 hidden w-60 shrink-0 md:block lg:-ml-14 lg:w-68"
             >
               <div
                 data-animate="collage-right"
-                className="overflow-hidden rounded-2xl border bg-card shadow-xl"
+                className="overflow-hidden rounded-2xl shadow-xl"
               >
-                <div className="flex aspect-square w-full flex-col items-center justify-center bg-muted/40 p-4 text-center">
-                  <LuImage className="mb-1.5 h-5 w-5 text-muted-foreground" />
-                  <span className="font-medium text-foreground text-xs">
-                    [Foto 2: Dokumen OCR]
-                  </span>
-                  <span className="mt-0.5 text-[11px] text-muted-foreground">
-                    Potongan UI hasil scan PDF
-                  </span>
-                </div>
-                <div className="border-t bg-card px-4 py-2.5">
-                  <p className="font-semibold text-xs">Screening Dokumen</p>
-                  <p className="text-[11px] text-muted-foreground">
-                    PDF, JPG, PNG
-                  </p>
+                <div className="flex w-full flex-col items-center justify-center bg-muted/40 text-center">
+                  <img src="telegram-bot.png" alt="telegram-bot" />
                 </div>
               </div>
-            </div> */}
+            </div>
           </div>
         </section>
 
@@ -179,13 +151,11 @@ export default function Home() {
           >
             <div className="mx-auto max-w-2xl text-center">
               <h2 className="font-bold text-3xl tracking-tight sm:text-4xl">
-                Lihat cara kerja pengujian sistem
+                Demo singkat cara cek pesan
               </h2>
               <p className="mt-3 text-muted-foreground text-sm sm:text-base">
-                {/* Simulasi pemeriksaan pesan penipuan, pembacaan teks dokumen, dan
-                pelaporan kasus. */}
-                Simulasi pemeriksaan pesan penipuan, analisis indikator, dan
-                pelaporan kasus.
+                Lihat langkah cepat menyalin dan memindai pesan mencurigakan
+                hingga hasilnya keluar.
               </p>
             </div>
 
@@ -193,8 +163,8 @@ export default function Home() {
               <div className="aspect-video w-full bg-black">
                 <iframe
                   className="h-full w-full"
-                  src="https://www.youtube.com/embed/dQw4w9WgXcQ"
-                  title="Demo Pengujian AntiScamID"
+                  src="https://www.youtube.com/embed/Xa1EdZHLD6o"
+                  title="Demo Cara Scan Pesan AntiScamID"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                   allowFullScreen
                 />
@@ -232,10 +202,7 @@ export default function Home() {
 
             <div className="lg:col-span-7">
               <div className="flex aspect-[16/10] w-full flex-col items-center justify-center overflow-hidden rounded-3xl border bg-card p-6 text-center shadow-sm">
-                <LuImage className="mb-2 h-7 w-7 text-muted-foreground" />
-                <p className="font-medium text-sm">
-                  [Foto Fitur 1: Halaman Hasil Deteksi Pesan]
-                </p>
+                <img src="/halaman-form.jpg" alt="form" />
               </div>
             </div>
           </div>
