@@ -1,15 +1,16 @@
 import Link from "next/link";
 import { Logo } from "@/components/logo";
 import { Navbar } from "@/components/navbar";
+import { getTelegramBotUrl } from "@/lib/telegram-url";
 
-const TELEGRAM_BOT_URL =
-  process.env.NEXT_PUBLIC_TELEGRAM_BOT_URL || "https://t.me/antiscamid_dev_bot";
+export const dynamic = "force-dynamic";
 
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const telegramBotUrl = getTelegramBotUrl();
   return (
     <div className="flex min-h-screen flex-col">
       <Navbar />
@@ -59,7 +60,7 @@ export default function RootLayout({
                   </li> */}
                   <li>
                     <Link
-                      href={TELEGRAM_BOT_URL}
+                      href={telegramBotUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="transition-colors hover:text-foreground"

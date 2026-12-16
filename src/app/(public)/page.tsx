@@ -6,11 +6,10 @@ import { LuArrowRight, LuArrowUpRight } from "react-icons/lu";
 import { FaqSection } from "@/components/faq-section";
 import { LandingAnimator } from "@/components/landing-animator";
 import { Button } from "@/components/ui/button";
-
-const TELEGRAM_BOT_URL =
-  process.env.NEXT_PUBLIC_TELEGRAM_BOT_URL || "https://t.me/antiscamid_dev_bot";
+import { getTelegramBotUrl } from "@/lib/telegram-url";
 
 export default function Home() {
+  const telegramBotUrl = getTelegramBotUrl();
   return (
     <LandingAnimator>
       <div className="bg-background text-foreground">
@@ -29,7 +28,7 @@ export default function Home() {
                 </strong>{" "}
                 untuk cek instan.{" "}
                 <Link
-                  href={TELEGRAM_BOT_URL}
+                  href={telegramBotUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-0.5 font-semibold text-primary hover:underline sm:hidden"
@@ -41,7 +40,7 @@ export default function Home() {
             </div>
 
             <Link
-              href={TELEGRAM_BOT_URL}
+              href={telegramBotUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="hidden shrink-0 items-center gap-1 font-semibold text-primary hover:underline sm:inline-flex"
