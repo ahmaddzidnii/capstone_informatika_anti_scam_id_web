@@ -1,0 +1,62 @@
+services:
+  ai:
+    image: ahmadzidni/antiscam-ai:latest
+    container_name: antiscam-ai
+    restart: unless-stopped
+    environment:
+      - AI_API_KEY=${AI_API_KEY}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - backend-net
+
+  app:
+    image: ahmadzidni/antiscamid-nextjs:latest
+    container_name: antiscam-web
+    restart: unless-stopped
+    env_file:
+      - .env
+    depends_on:
+      ai:
+        condition: service_healthy
+    networks:
+      - frontend-net
+      - backend-net
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: antiscam-nginx
+    restart: unless-stopped
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - app
+    networks:
+      frontend-net:
+        aliases:
+          - web
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: antiscam-cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - nginx
+    networks:
+      - frontend-net
+
+networks:
+  frontend-net:
+    driver: bridge
+  backend-net:
+    driver: bridge
+    internal: true
